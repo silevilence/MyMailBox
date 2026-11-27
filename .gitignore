@@ -4,3 +4,5 @@ artifacts/
 .vs/
 *.user
 /Directory.Build.local.props
+
+.fake
