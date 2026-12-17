@@ -152,6 +152,7 @@ internal static class ExchangeChecks
         var marked=await reopened.Delta(a,"box",delta.Cursor,100,default);Check(marked.Changed.Single() is { Read: true, OriginalUnchanged: true },"Read state not reflected");
         wire.Expect("Sync","invalidKey","K4");wire.Expect("Sync","prime","0");wire.Expect("Sync","rebuild","K1");
         var recovered=await reopened.Delta(a,"box",marked.Cursor,100,default);
+        Check(recovered.Changed.All(m => m.Historical), "Exchange rebuild emitted new deliveries");
         Check(recovered.Removed.Contains("m2") && recovered.Changed.Any(m=>m.Id=="m1"),"Expired key retained removed messages");
         wire.Expect("MoveItems","invalidDestination","archive");
         await PluginChecks.Reject(() => reopened.Move(a,"box","m1","archive",default),"刷新目录");

@@ -13,6 +13,8 @@ public sealed record MailboxItem(string Id, string Subject, string Sender, DateT
 {
     /// <summary>In a delta page, every change to this item since the supplied cursor preserves its MIME bytes.</summary>
     public bool OriginalUnchanged { get; init; }
+    /// <summary>Initial or rebuilt snapshot. Do not trigger new-mail actions by default.</summary>
+    public bool Historical { get; init; }
 }
 public sealed record MailboxPageResult(MailboxItem[] Items, string? Next);
 public sealed record MailboxDelta(MailboxItem[] Changed, string[] Removed, string Cursor, bool More);

@@ -8,11 +8,18 @@ public sealed partial class ProtocolMailService
 {
     private readonly OrganizationStore _organization;
     private static bool IsImap(MailAccount account) => account.Provider is "imap" or "imap-smtp";
+    internal static bool HasDownloadedMail(string provider) =>
+        provider is "pop3" or "exchange-eas" || GraphProvider.Supports(provider) || provider.Contains('/');
+
+    internal static bool CanOrganize(string provider, AccountCapabilities capabilities) =>
+        provider == "local" ? capabilities.HasFlag(AccountCapabilities.Folders) :
+        capabilities.HasFlag(AccountCapabilities.Receive) && (provider is "imap" or "imap-smtp" || HasDownloadedMail(provider));
+
     private async Task<MailAccount> ManagedAccount(Guid id, CancellationToken token)
     {
         var account = (await _accounts.List(token)).SingleOrDefault(a => a.Id == id && a.Enabled);
-        if (account is null || account.Provider != "local" && !(account.Capabilities.HasFlag(AccountCapabilities.Receive) &&
-            (IsImap(account) || account.Provider == "pop3"))) throw new InvalidDataException("该账户已停用或不提供目录整理。");
+        if (account is null || !CanOrganize(account.Provider, account.Capabilities))
+            throw new InvalidDataException("该账户已停用或不提供目录整理。");
         return account;
     }
 

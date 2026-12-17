@@ -64,7 +64,7 @@ public sealed partial class ReceiveRuleService
         {
             if(!r.Read()) return "账户已停用或移除。";
             var caps=(AccountCapabilities)r.GetInt32(1);string provider=r.GetString(0);
-            if(provider=="local" ? !caps.HasFlag(AccountCapabilities.Folders) : provider is not ("imap" or "imap-smtp" or "pop3") || !caps.HasFlag(AccountCapabilities.Receive))
+            if (!ProtocolMailService.CanOrganize(provider, caps))
                 return "账户的收件或整理能力已变更。";
         }
         c.CommandText="SELECT count(*) FROM folders WHERE account_id=$a AND id=$folder";

@@ -81,7 +81,7 @@ internal sealed partial class OrganizationView : UserControl, IDisposable
             {
                 "imap" or "imap-smtp" => "已读和星标同步至服务器。标签仅在本地保存。",
                 "pop3" => "POP3 不提供服务器目录和标记，已下载邮件的整理结果仅在本地保存。",
-                "local" => "目录、已读、星标和标签保存在本地邮箱。", _ => "此提供者尚不支持目录整理。"
+                "local" => "目录、已读、星标和标签保存在本地邮箱。", _ => "此页整理已下载的本地副本，不改变服务器邮件。云端操作请到邮箱文件夹。"
             };
             _status.Text = "选择「读取目录」以浏览当前账户。"; Buttons();
         };

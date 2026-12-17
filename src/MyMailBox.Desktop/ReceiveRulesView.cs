@@ -30,6 +30,11 @@ internal sealed partial class ReceiveRulesView : UserControl, IDisposable
         _service = service; _panel.Children.Add(new TextBlock { Text = "收件规则", FontSize = 28, FontWeight = FontWeight.SemiBold });
         _saved.ItemTemplate = new FuncDataTemplate<ReceiveRule>((r, _) => new TextBlock { Text = r is null ? "" : $"{r.Order} · {r.Name} · {(r.Enabled ? "已启用" : "已停用")}" });
         _scope.ItemTemplate = _destination.ItemTemplate = new FuncDataTemplate<SearchScope>((s, _) => new TextBlock { Text = s?.Name });
+        _panel.Children.Add(new TextBlock
+        {
+            Text = "微软、Exchange 和插件邮箱按规则范围下载原文。标记和移动作用于已下载的本地副本，服务器邮件保持原状。",
+            TextWrapping = TextWrapping.Wrap
+        });
         AddOutlookImport();
         Field("已有规则", _saved, "rule-list");
         var manage = new WrapPanel(); Button(manage, "载入规则", "rule-load", () => { if (_saved.SelectedItem is ReceiveRule r) Edit(r); return Task.CompletedTask; });

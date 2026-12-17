@@ -24,8 +24,9 @@ public sealed partial class MailDraftStore
         c.CommandText="SELECT name FROM sqlite_master WHERE type='table' AND name='provider_inbox'";
         if(c.ExecuteScalar()!=null)
         {
-            c.CommandText="SELECT account FROM provider_inbox WHERE key=$key";c.Parameters.AddWithValue("$key",message);
-            if(c.ExecuteScalar() is string owner)return(Guid.Parse(owner),null);
+            c.CommandText="SELECT account,local_id FROM provider_inbox WHERE key=$key";c.Parameters.AddWithValue("$key",message);
+            using var row = c.ExecuteReader();
+            if (row.Read()) return (Guid.Parse(row.GetString(0)), row.IsDBNull(1) ? null : Guid.Parse(row.GetString(1)));
         }
         throw new InvalidDataException("原邮件已移除。");
     }

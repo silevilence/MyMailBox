@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using System.Text.Json;
 using MyMailBox.Contracts;
 
@@ -85,7 +84,7 @@ public sealed partial class GraphMailService
     }
     public Task<Guid> Download(Guid account, string message, CancellationToken cancellation = default) => Run(account, async () =>
     {
-        var identity = await Account(account, cancellation); var config = Configuration(account);
+        await Account(account, cancellation); var config = Configuration(account);
         if (config.Home is null) throw new InvalidDataException("尚未连接微软账户，请先登录授权。");
         using (var cache = _store.Open())
         using (var lookup = cache.CreateCommand())
@@ -100,21 +99,16 @@ public sealed partial class GraphMailService
         command.CommandText = "SELECT messages.id FROM messages JOIN graph_receipts ON messages.id=message_id WHERE account_id=$account AND home_id=$home AND remote_id=$remote";
         command.Parameters.AddWithValue("$account", account.ToString()); command.Parameters.AddWithValue("$home", config.Home); command.Parameters.AddWithValue("$remote", message);
         if (command.ExecuteScalar() is string existing) { tx.Commit(); return Guid.Parse(existing); }
-        command.CommandText = "SELECT id FROM folders WHERE account_id=$account AND role='graph-downloads'";
-        var folder = command.ExecuteScalar() as string ?? Guid.NewGuid().ToString();
-        var id = Guid.NewGuid();
+        var folder = CloudInbox.Downloads(tx, account);
+        command.CommandText = "SELECT json_extract(data,'$.IsRead') FROM graph_items WHERE account=$account AND home=$home AND id=$remote LIMIT 1";
+        bool seen = Convert.ToBoolean(command.ExecuteScalar());
+        using var insert = db.CreateCommand();
+        insert.Transaction = tx;
+        var id = SqliteMailStore.InsertMessage(insert, folder, raw, parsed, isRead: seen);
         command.CommandText = """
-            INSERT OR IGNORE INTO folders VALUES($folder,$account,$name,$path,'graph-downloads',NULL);
-            INSERT INTO messages(id,folder_id,subject,sender,recipient,date,size,raw,sha256) VALUES($id,$folder,$subject,$from,$to,$date,$size,$raw,$hash);
             INSERT INTO graph_receipts VALUES($account,$home,$remote,$id) ON CONFLICT(account_id,home_id,remote_id) DO UPDATE SET message_id=excluded.message_id;
             """;
-        var label = GraphProvider.Label(identity.Provider);
-        command.Parameters.AddWithValue("$name", label + " 已下载");
-        command.Parameters.AddWithValue("$path", label + " / 已下载");
-        command.Parameters.AddWithValue("$folder", folder); command.Parameters.AddWithValue("$id", id.ToString());
-        command.Parameters.AddWithValue("$subject", parsed.Subject); command.Parameters.AddWithValue("$from", parsed.From); command.Parameters.AddWithValue("$to", parsed.To);
-        command.Parameters.AddWithValue("$date", parsed.Date.ToUniversalTime().ToString("O")); command.Parameters.AddWithValue("$size", raw.Length);
-        command.Parameters.AddWithValue("$raw", raw); command.Parameters.AddWithValue("$hash", Convert.ToHexString(SHA256.HashData(raw)));
+        command.Parameters.AddWithValue("$id", id.ToString());
         cancellation.ThrowIfCancellationRequested(); command.ExecuteNonQuery(); cancellation.ThrowIfCancellationRequested(); tx.Commit(); return id;
     }, cancellation);
 }

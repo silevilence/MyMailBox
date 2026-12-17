@@ -70,6 +70,9 @@ internal sealed class GraphDeltaStore(SqliteMailStore store, Guid account, strin
         using var db = store.Open(); using var tx = db.BeginTransaction(); using var cmd = Command(db, folder); cmd.Transaction = tx;
         if (Current(cmd) != prior) throw new InvalidDataException("同步页已由另一操作提交，请重新同步。");
         cmd.Parameters.AddWithValue("$gen", prior.Generation);
+        cmd.CommandText = "SELECT 1 FROM graph_inboxes WHERE account=$a AND home=$h AND folder=$f";
+        var inbox = cmd.ExecuteScalar() != null ? new CloudInbox(account, home) : null;
+        var downloads = inbox == null ? Guid.Empty : CloudInbox.Downloads(tx, account);
         var id = cmd.Parameters.Add("$id", SqliteType.Text);
         var data = cmd.Parameters.Add("$data", SqliteType.Text);
         var date = cmd.Parameters.Add("$date", SqliteType.Text);
@@ -98,6 +101,7 @@ internal sealed class GraphDeltaStore(SqliteMailStore store, Guid account, strin
                 ON CONFLICT(account,home,folder,id) DO UPDATE SET data=$data,date=$date,generation=$gen
                 """;
             cmd.ExecuteNonQuery();
+            if (old == null) inbox?.Arrived(tx, downloads, summary.Id, summary.Id, summary.Subject, prior.Rebuilding);
         }
         if (final && prior.Rebuilding)
         {

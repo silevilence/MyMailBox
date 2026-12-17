@@ -43,6 +43,12 @@ public sealed partial class ExchangeMailbox : IMailboxProvider,IExchangeSetup,ID
                 c.CommandText = "ALTER TABLE eas_event ADD COLUMN flags_only INTEGER NOT NULL DEFAULT 0";
                 c.ExecuteNonQuery();
             }
+            c.CommandText = "SELECT count(*) FROM pragma_table_info('eas_event') WHERE name='historical'";
+            if ((long)c.ExecuteScalar()! == 0)
+            {
+                c.CommandText = "ALTER TABLE eas_event ADD COLUMN historical INTEGER NOT NULL DEFAULT 0";
+                c.ExecuteNonQuery();
+            }
             tx.Commit();
         }
         CreateStaging();

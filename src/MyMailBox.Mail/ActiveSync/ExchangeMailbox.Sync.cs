@@ -152,7 +152,7 @@ public sealed partial class ExchangeMailbox
             INSERT INTO eas_event(account,folder,item) SELECT $a,$f,id FROM eas_item WHERE account=$a AND folder=$f
                 AND id NOT IN (SELECT id FROM eas_stage WHERE account=$a AND folder=$f);
             DELETE FROM eas_item WHERE account=$a AND folder=$f AND id NOT IN (SELECT id FROM eas_stage WHERE account=$a AND folder=$f);
-            INSERT INTO eas_event(account,folder,item) SELECT $a,$f,id FROM eas_stage WHERE account=$a AND folder=$f;
+            INSERT INTO eas_event(account,folder,item,historical) SELECT $a,$f,id,1 FROM eas_stage WHERE account=$a AND folder=$f;
             INSERT INTO eas_item(account,folder,id,subject,sender,stamp,seen) SELECT account,folder,id,subject,sender,stamp,seen FROM eas_stage WHERE account=$a AND folder=$f
                 ON CONFLICT(account,folder,id) DO UPDATE SET subject=excluded.subject,sender=excluded.sender,stamp=excluded.stamp,seen=excluded.seen,
                     raw=CASE WHEN subject IS excluded.subject AND sender IS excluded.sender AND stamp IS excluded.stamp THEN raw END;
@@ -179,7 +179,7 @@ public sealed partial class ExchangeMailbox
         using var db=_store.Open();using var c=Command(db,a.Id,"SELECT EXISTS(SELECT 1 FROM eas_event WHERE account=$a AND folder=$f AND seq>$start)",("f",folder),("start",start),("n",limit+1));
         if((long)c.ExecuteScalar()! == 0)await Pull(a.Id,folder,t);
         c.CommandText="""
-            SELECT e.seq,e.item,i.id,i.subject,i.sender,i.stamp,i.seen,e.flags_only FROM eas_event e LEFT JOIN eas_item i ON i.account=e.account AND i.folder=e.folder AND i.id=e.item
+            SELECT e.seq,e.item,i.id,i.subject,i.sender,i.stamp,i.seen,e.flags_only,e.historical FROM eas_event e LEFT JOIN eas_item i ON i.account=e.account AND i.folder=e.folder AND i.id=e.item
             WHERE e.account=$a AND e.folder=$f AND e.seq>$start ORDER BY e.seq LIMIT $n
             """;
         using var r=c.ExecuteReader();var changed=new Dictionary<string,MailboxItem>();var removed=new HashSet<string>();long last=start;int count=0;
@@ -191,7 +191,8 @@ public sealed partial class ExchangeMailbox
             else
             {
                 bool same = r.GetBoolean(7) && (!changed.TryGetValue(id, out var old) || old.OriginalUnchanged);
-                changed[id] = Item(r, 2) with { OriginalUnchanged = same };
+                bool historical = r.GetBoolean(8) || (changed.TryGetValue(id, out var prior) && prior.Historical);
+                changed[id] = Item(r, 2) with { OriginalUnchanged = same, Historical = historical };
             }
         }
         return new MailboxDelta(changed.Values.ToArray(),removed.ToArray(),last.ToString(),count>limit);

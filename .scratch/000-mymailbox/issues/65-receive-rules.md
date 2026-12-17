@@ -44,3 +44,5 @@ Blocked by: 60, 42, 40
 ## Comments
 
 - 2026-11-16：用户确认任务拆分后创建，尚未开始开发。
+
+- 2026-12-17：补齐个人与组织 Graph、ActiveSync 及统一提供者的收件事件。游标与规则快照同事务提交，首轮和重建默认跳过。需执行规则时下载完整原文，下载副本可搜索、标记和本地整理，不改变服务器。cloud-rules、exchange-eas、mailbox-provider、receive-rules、rule-stages、rule-preview、activity、replies 与 provider-faults 通过。

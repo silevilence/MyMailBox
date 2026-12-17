@@ -11,6 +11,19 @@ public sealed class GraphReceiveProvider(SqliteMailStore store, GraphMailService
     {
         var folder = await graph.ResolveInbox(account.Id, token);
         await graph.SyncPages(account.Id, folder, range, token);
+        if (graph.CurrentHome(account.Id) is not { } home) return;
+        await new CloudInbox(account.Id, home).DownloadWaiting(store, range, async (remote, t) =>
+        {
+            using var db = store.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT 1 FROM graph_items WHERE account=$a AND home=$h AND folder=$f AND id=$id";
+            cmd.Parameters.AddWithValue("$a", account.Id.ToString());
+            cmd.Parameters.AddWithValue("$h", home);
+            cmd.Parameters.AddWithValue("$f", folder.Id);
+            cmd.Parameters.AddWithValue("$id", remote);
+            if (cmd.ExecuteScalar() == null) return null;
+            return await graph.Download(account.Id, remote, t);
+        }, token);
     }
 
     // The same ordering key identifies a message across pages, restarts and account display-name changes.

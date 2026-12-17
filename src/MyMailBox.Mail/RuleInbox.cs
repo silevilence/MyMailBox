@@ -21,17 +21,19 @@ internal static class RuleInbox
         cmd.ExecuteNonQuery();
     }
 
-    internal static void Arrived(SqliteTransaction tx, Guid folder, string key, string eventId, bool historical)
+    internal static void Arrived(SqliteTransaction tx, Guid folder, string key, string eventId, bool historical, string? cloudSubject = null)
     {
         using var cmd = tx.Connection!.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = """
             INSERT OR IGNORE INTO rule_run
             SELECT lower(hex(randomblob(16))),$event,r.id,r.version,r.name,f.account_id,f.id,$item,r.priority,r.definition,
-                'pending','等待判断',unixepoch()
+                $state,$detail,unixepoch()
             FROM receive_rule r JOIN folders f ON f.id=$folder
             WHERE r.enabled AND ($history=0 OR r.history) AND (r.account IS NULL OR r.account=f.account_id) AND (r.folder IS NULL OR r.folder=f.id)
             """;
         cmd.Parameters.AddWithValue("$event", eventId); cmd.Parameters.AddWithValue("$item", key); cmd.Parameters.AddWithValue("$folder", folder.ToString());
+        cmd.Parameters.AddWithValue("$state", cloudSubject == null ? "pending" : "waiting");
+        cmd.Parameters.AddWithValue("$detail", cloudSubject == null ? "等待判断" : "等待同步下载原文");
         cmd.Parameters.AddWithValue("$history", historical); cmd.ExecuteNonQuery();
         if(!historical)
         {
@@ -39,6 +41,12 @@ internal static class RuleInbox
             if(cmd.ExecuteScalar() is string owner)
             {
                 AutomationSignals.Post(tx,"received",owner,eventId);
+                if (cloudSubject != null)
+                {
+                    ActivityCenter.Add(cmd, "mail/" + eventId, "received", owner, "收到邮件：" + cloudSubject,
+                        "打开统一收件箱查看。", "account", owner);
+                    return;
+                }
                 cmd.CommandText=uint.TryParse(key,out _)?"SELECT subject FROM imap_summaries WHERE folder=$folder AND uid=$item":"SELECT subject FROM messages WHERE folder_id=$folder AND id=$item";
                 var subject=cmd.ExecuteScalar() as string??"新邮件";
                 ActivityCenter.Add(cmd,"mail/"+owner+"/"+eventId,"received",owner,"收到邮件："+subject,"新邮件已进入收件记录。","mail",key,folder.ToString());
