@@ -6,7 +6,20 @@ internal static partial class GraphChecks
 {
     public static async Task CloudRules()
     {
-        var store = new SqliteMailStore(Path.Combine(Environment.GetEnvironmentVariable("MYMAILBOX_HOME")!, "cloud-rules"));
+        var home = Directory.CreateDirectory(Path.Combine(Environment.GetEnvironmentVariable("MYMAILBOX_HOME")!, "cloud-rules"));
+        // A workspace created before cloud tasks had no pending MIME fields.
+        var legacy = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = Path.Combine(home.FullName, "mail.db"), Pooling = false };
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection(legacy.ToString()))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE automation_signal(plan TEXT NOT NULL,kind TEXT NOT NULL,origin TEXT NOT NULL,event TEXT NOT NULL,at INTEGER NOT NULL,
+                    chain TEXT NOT NULL,outcome INTEGER,handled INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(plan,kind,origin,event))
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        var store = new SqliteMailStore(home.FullName);
         var accounts = new AccountService(store);
         var account = await accounts.Save(new(null, "组织收件", "microsoft-365", "team@example.invalid"));
         var handler = new Handler();
@@ -37,13 +50,28 @@ internal static partial class GraphChecks
         var inbox = new GraphFolder("F", "收件箱", 0);
         await graph.Sync(account.Id, inbox, default);
         Check((await rules.Dashboard()).Runs.Count == 0 && downloads == 0, "First page was treated as live mail");
+        var folder = (await store.Folders()).Single(f => f.AccountId == account.Id);
+        var tasks = new MailAutomationService(store, new(store, protocols), protocols);
+        AutomationPlan OnArrival(Guid owner, Guid scope) => new(Guid.NewGuid(), 0, "新邮件分类", new(owner, scope, "", "count>=1", 0, 0), true)
+        {
+            Triggers = [new("received", account.Id)],
+            Actions = [new(TaskActionKind.Label, Argument: "已触发")],
+            Target = new(owner, scope, false, "", null, null, 0, 0, false, "", SearchOrder.Oldest, 10, 0, null)
+        };
+        var reliant = await tasks.Save(OnArrival(account.Id, folder.Id));
+        var independent = await tasks.Save(OnArrival(SqliteMailStore.LocalAccount, SqliteMailStore.Inbox));
         await Reject(() => graph.Sync(account.Id, inbox, default), "网络");
+        await WaitForArrival(tasks, independent.Id, "skipped");
+        Check((await tasks.Runs(reliant.Id)).Count == 0, "Arrival consumed before cloud body was available");
         Check((await rules.Dashboard()).Runs.Single().State == "waiting" && await rules.Process() == 0, "Missing body should wait");
         await graph.Sync(account.Id, new("other", "其他目录", 0), default);
         Check((await rules.Dashboard()).Runs.Single().State == "waiting" && downloads == 1, "Unrelated folder consumed pending inbox work");
         await new GraphReceiveProvider(store, graph).Receive(account, 20, default);
         Check(await rules.Process() == 1 && (await rules.Dashboard()).Runs.Single().State == "applied", "Rule did not resume");
-        var folder = (await store.Folders()).Single(f => f.AccountId == account.Id);
+        var restart = new MailAutomationService(store, new(store, protocols), protocols);
+        await WaitForArrival(restart, reliant.Id, "done");
+        Check((await restart.Runs(reliant.Id)).Single().Done == 1, "Resumed arrival did not select its downloaded mail");
+        await restart.Save(reliant with { Enabled = false });
         Check((await protocols.Messages(account.Id, folder.Id, 0, 10)).Items.Single().Starred, "Local star was not stored");
         await receiver.Receive(account, 20, default);
         Check(await rules.Process() == 0 && downloads == 2, "Repeated delta replayed a rule or download");
@@ -57,7 +85,24 @@ internal static partial class GraphChecks
                 : throw new Exception("Disabled rules downloaded a body");
         await receiver.Receive(account, 20, default);
         Check(await rules.Process() == 0, "Disabled rule triggered");
-        Console.WriteLine("PASS Graph inbox rules: baseline, deferred body, restart, duplicate delta and local marking");
+        var taskOnly = await tasks.Save(OnArrival(account.Id, folder.Id));
+        handler.Respond = request => request.RequestUri!.AbsolutePath.EndsWith("/delta")
+            ? Json("""{"value":[{"id":"task-only","subject":"仅任务"}],"@odata.deltaLink":"https://graph.microsoft.com/v1.0/me/mailFolders/F/messages/delta?end"}""")
+            : request.RequestUri.AbsolutePath.EndsWith("/task-only/$value")
+                ? new(HttpStatusCode.OK) { Content = new ByteArrayContent(MailChecks.Sample("仅任务")) }
+                : throw new Exception("Unexpected body request");
+        await graph.Sync(account.Id, inbox, default);
+        await graph.Sync(account.Id, inbox, default);
+        await WaitForArrival(tasks, taskOnly.Id, "done");
+        Check((await tasks.Runs(taskOnly.Id)).Single().Done == 2, "Task without rules missed a download or replayed an arrival");
+        Console.WriteLine("PASS Graph inbox rules and tasks: baseline, deferred body, restart, duplicate delta, local marking and independent tasks");
+    }
+
+    private static async Task WaitForArrival(MailAutomationService tasks, Guid id, string state)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var runner = new AutomationRunner(tasks, null);
+        while (!(await tasks.Runs(id)).Any(r => r.State == state)) await Task.Delay(50, timeout.Token);
     }
 
     private static async Task DownloadedActions(SqliteMailStore store, ProtocolMailService protocols, Guid account, Guid folder)

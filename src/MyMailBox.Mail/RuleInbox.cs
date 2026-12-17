@@ -40,7 +40,7 @@ internal static class RuleInbox
             cmd.CommandText="SELECT account_id FROM folders WHERE id=$folder";
             if(cmd.ExecuteScalar() is string owner)
             {
-                AutomationSignals.Post(tx,"received",owner,eventId);
+                AutomationSignals.Post(tx, "received", owner, eventId, cloudItem: cloudSubject == null ? null : key, downloads: folder);
                 if (cloudSubject != null)
                 {
                     ActivityCenter.Add(cmd, "mail/" + eventId, "received", owner, "收到邮件：" + cloudSubject,

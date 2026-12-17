@@ -13,7 +13,6 @@ public sealed partial class MailAutomationService : IMailAutomation
     {
         _store=store;_search=search;_protocols=protocols;_clock=clock??TimeProvider.System;_notify=notify;_activityNotices=activityNotices;_extensions=extensions??(()=>[]);
         using var db=store.Open();using var c=db.CreateCommand();c.CommandText="""
-            CREATE TABLE IF NOT EXISTS automation_plan(id TEXT PRIMARY KEY,version INTEGER NOT NULL,definition TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS automation_gate(id TEXT PRIMARY KEY,version INTEGER NOT NULL,latched INTEGER NOT NULL,last_fire INTEGER);
             CREATE TABLE IF NOT EXISTS automation_run(id TEXT PRIMARY KEY,plan TEXT NOT NULL,cause TEXT NOT NULL,state TEXT NOT NULL,detail TEXT NOT NULL,at INTEGER NOT NULL,
                 definition TEXT NOT NULL,snapshot TEXT NOT NULL,UNIQUE(plan,cause));

@@ -35,7 +35,9 @@ internal sealed class GraphDeltaStore(SqliteMailStore store, Guid account, strin
         using var db = store.Open();
         using var cmd = Command(db);
         cmd.CommandText = """
-            SELECT EXISTS(SELECT 1 FROM receive_rule WHERE enabled AND (account IS NULL OR account=$a))
+            SELECT (EXISTS(SELECT 1 FROM receive_rule WHERE enabled AND (account IS NULL OR account=$a))
+                OR EXISTS(SELECT 1 FROM automation_sub s JOIN automation_plan p ON p.id=s.plan
+                    WHERE kind='received' AND (source='' OR source=$a) AND json_extract(p.definition,'$.Enabled')))
                AND NOT EXISTS(SELECT 1 FROM graph_inboxes WHERE account=$a AND home=$h)
             """;
         return Convert.ToBoolean(cmd.ExecuteScalar());

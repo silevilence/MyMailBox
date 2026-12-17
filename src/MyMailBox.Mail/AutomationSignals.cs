@@ -9,24 +9,41 @@ internal static class AutomationSignals
     internal static void Initialize(SqliteCommand c)
     {
         c.CommandText="""
+            CREATE TABLE IF NOT EXISTS automation_plan(id TEXT PRIMARY KEY,version INTEGER NOT NULL,definition TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS automation_sub(plan TEXT NOT NULL,kind TEXT NOT NULL,source TEXT NOT NULL,prior INTEGER,PRIMARY KEY(plan,kind,source));
             CREATE TABLE IF NOT EXISTS automation_signal(plan TEXT NOT NULL,kind TEXT NOT NULL,origin TEXT NOT NULL,event TEXT NOT NULL,at INTEGER NOT NULL,
-                chain TEXT NOT NULL,outcome INTEGER,handled INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(plan,kind,origin,event));
+                chain TEXT NOT NULL,outcome INTEGER,handled INTEGER NOT NULL DEFAULT 0,pending_item TEXT,retry_order INTEGER,PRIMARY KEY(plan,kind,origin,event));
             CREATE INDEX IF NOT EXISTS automation_signal_due ON automation_signal(handled,at);
             CREATE TABLE IF NOT EXISTS automation_lineage(run TEXT PRIMARY KEY,kind TEXT NOT NULL,origin TEXT NOT NULL,at INTEGER NOT NULL,chain TEXT NOT NULL);
             """;
         c.ExecuteNonQuery();
+        c.CommandText = "SELECT 1 FROM pragma_table_info('automation_signal') WHERE name='pending_item'";
+        if (c.ExecuteScalar() == null)
+        {
+            c.CommandText = "ALTER TABLE automation_signal ADD COLUMN pending_item TEXT; ALTER TABLE automation_signal ADD COLUMN retry_order INTEGER";
+            c.ExecuteNonQuery();
+        }
     }
     internal static void Post(SqliteMailStore store,string kind,string origin,string id)
     {
         using var db=store.Open();using var tx=db.BeginTransaction();Post(tx,kind,origin,id);tx.Commit();
     }
-    internal static void Post(SqliteTransaction tx,string kind,string origin,string id,string chain="[]",bool? success=null)
+    internal static void Post(SqliteTransaction tx,string kind,string origin,string id,string chain="[]",bool? success=null,
+        string? cloudItem=null,Guid? downloads=null)
     {
         using var c=tx.Connection!.CreateCommand();c.Transaction=tx;c.CommandText="""
-            INSERT OR IGNORE INTO automation_signal(plan,kind,origin,event,at,chain,outcome)
-                SELECT plan,kind,$origin,$id,unixepoch(),$chain,$ok FROM automation_sub WHERE kind=$kind AND (source='' OR source=$origin)
+            INSERT OR IGNORE INTO automation_signal(plan,kind,origin,event,at,chain,outcome,pending_item)
+                SELECT plan,kind,$origin,$id,unixepoch(),$chain,$ok,
+                    CASE WHEN $item IS NOT NULL AND (
+                        json_extract(definition,'$.When.Folder')=$folder OR
+                        json_extract(definition,'$.Target.Folder')=$folder OR
+                        (json_extract(definition,'$.Target.Account')=$origin AND json_extract(definition,'$.Target.Folder') IS NULL)
+                    ) THEN $item END
+                FROM automation_sub s JOIN automation_plan p ON p.id=s.plan
+                WHERE kind=$kind AND (source='' OR source=$origin) AND json_extract(definition,'$.Enabled')
             """;
+        c.Parameters.AddWithValue("$item", (object?)cloudItem ?? DBNull.Value);
+        c.Parameters.AddWithValue("$folder", (object?)downloads?.ToString() ?? DBNull.Value);
         c.Parameters.AddWithValue("$origin",origin);c.Parameters.AddWithValue("$id",id);c.Parameters.AddWithValue("$kind",kind);
         c.Parameters.AddWithValue("$chain",chain);c.Parameters.AddWithValue("$ok",(object?)success??DBNull.Value);c.ExecuteNonQuery();
     }
@@ -61,7 +78,7 @@ public sealed partial class MailAutomationService
             """;
         if((long)c.ExecuteScalar()!>0)throw new InvalidDataException("任务依赖形成闭环。");
         // Events queued under a previous configuration must not execute newly enabled actions.
-        c.CommandText="UPDATE automation_signal SET handled=1 WHERE plan=$plan AND handled=0";c.ExecuteNonQuery();
+        c.CommandText="UPDATE automation_signal SET handled=1,pending_item=NULL WHERE plan=$plan AND handled=0";c.ExecuteNonQuery();
     }
     public Task SystemEvent(string kind,CancellationToken token=default)=>Task.Run(()=>
     {
@@ -82,7 +99,7 @@ public sealed partial class MailAutomationService
     internal async Task DispatchSignals(CancellationToken token)
     {
         using var db=_store.Open();using var c=db.CreateCommand();c.CommandText="""
-            SELECT rowid,plan,kind,origin,event,at,chain,outcome FROM automation_signal WHERE handled=0 ORDER BY at,rowid LIMIT 32
+            SELECT rowid,plan,kind,origin,event,at,chain,outcome FROM automation_signal WHERE handled=0 AND pending_item IS NULL ORDER BY at,rowid LIMIT 32
             """;
         var batch=new List<Signal>();using(var r=c.ExecuteReader())while(r.Read())batch.Add(new(r.GetInt64(0),Guid.Parse(r.GetString(1)),r.GetString(2),r.GetString(3),
             r.GetString(4),r.GetInt64(5),JsonSerializer.Deserialize<Guid[]>(r.GetString(6))!,r.IsDBNull(7)?null:r.GetBoolean(7)));

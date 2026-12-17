@@ -44,3 +44,5 @@ Blocked by: 72, 66, 76
 ## Comments
 
 - 2026-11-16：用户确认任务拆分后创建，尚未开始开发。
+
+- 2026-12-17：云端收件任务与规则共享原文下载。依赖这封邮件的任务在下载完成后才检查条件，断网重启后可继续。cloud-rules 先复现提前跳过，再覆盖旧表升级、独立任务、断网恢复、重复增量与只启用任务的情况。task-events、task-actions、graph-organization、provider-faults、activity 回归通过。
