@@ -77,7 +77,7 @@ public sealed class GraphAuthorization(GraphTokenCache cache, string provider = 
         else
         {
             var known = (await app.GetAccountsAsync()).SingleOrDefault(a => a.HomeAccountId.Identifier == homeAccountId);
-            if (known is null) throw new InvalidDataException("需要重新授权，请点击登录微软账户。");
+            if (known is null) throw MailboxFailure.Mark(new InvalidDataException("需要重新授权，请点击登录微软账户。"), MailboxFailureKind.Authorization);
             result = await app.AcquireTokenSilent(scopes, known).WithForceRefresh(refresh).ExecuteAsync(cancellation);
         }
         return new(result.AccessToken, result.Account.HomeAccountId.Identifier, result.Account.Username);

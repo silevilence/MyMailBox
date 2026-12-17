@@ -17,6 +17,17 @@ internal static partial class GraphChecks
         using (var unconfigured = new GraphMailService(store, auth, http, ""))
             await Reject(() => unconfigured.SignIn(account.Id), "尚未配置");
         using var service = new GraphMailService(store, auth, http, clientId);
+        // No local MSAL account exists yet. A silent lookup must route the user back to sign-in.
+        try
+        {
+            await new GraphAuthorization(new(store)).Acquire(account.Id, Guid.NewGuid().ToString(), "absent", false, false, default);
+            throw new Exception("Unexpected grant from an empty local cache");
+        }
+        catch (InvalidDataException error)
+        {
+            Check(MailboxFailure.Kind(error) == MailboxFailureKind.Authorization && error.Message.Contains("登录"),
+                "Missing local authorization must be classified for sign-in");
+        }
         await service.SignIn(account.Id);
         Check(auth.LastClient == clientId, "Application ID not used for direct login");
         var second = await accounts.Save(new(null, "另一位用户", "outlook-com", "second@outlook.com"));
