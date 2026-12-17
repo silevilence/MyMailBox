@@ -135,8 +135,14 @@ internal static class ProtocolUiChecks
             if (!SpinWait.SpinUntil(()=>ui.Find("search-body").AsTextBox().Text.Contains("Fixture"),5000)) throw new Exception("Search result not readable");
             ui.Click("search-locate"); ui.Click("search-back"); ui.Status("search-status","第 1 页");
             ui.Click("nav-accounts/compose");ui.Text("compose-subject","界面草稿");ui.Text("compose-body","editable body");
-            ui.Expand("正文格式");ui.Click("compose-rich");ui.Status("compose-status","富文本编辑器已就绪");
-            ui.Click("compose-plain");if(ui.Find("compose-body").AsTextBox().Text!="editable body")throw new Exception("Rich/plain draft handoff lost body");
+            ui.Expand("正文格式");
+            ui.Click("compose-rich");ui.Status("compose-status","富文本编辑器已就绪");
+            ui.Click("compose-plain");
+            if (ui.Find("compose-body").AsTextBox().Text != "editable body") throw new Exception("Rich/plain draft handoff lost body");
+            ui.Text("compose-body", "new plain version");
+            ui.Click("compose-rich"); ui.Status("compose-status", "纯文本已有修改");
+            if (ui.Find("compose-body").AsTextBox().Text != "new plain version") throw new Exception("Older rich copy replaced edited plain body");
+            Console.WriteLine("PASS switch back from the native editor, preserve text and require explicit replacement after plain edits");
             ui.Click("nav-accounts/rules"); ui.Text("rule-name","界面试运行");ui.Expand("编辑条件表达式");ui.Text("rule-condition","subject:Local");
             ui.Click("rule-add-action");ui.Click("rule-preview");ui.Status("rule-status","命中");
             ui.Click("rule-new"); ui.Text("rule-name","界面受控转发");ui.Text("rule-condition","subject:absent-outbound-test");

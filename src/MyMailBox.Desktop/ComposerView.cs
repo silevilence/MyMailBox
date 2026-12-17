@@ -70,11 +70,12 @@ internal sealed partial class ComposerView : UserControl,IDisposable
         Button(formats,"编辑纯文本（保留富文本副本）","compose-plain",()=>Format(false));
         Button(formats,"打开富文本副本","compose-rich",()=>Format(true));
         Button(formats,"从当前纯文本重建富文本","compose-convert",()=>Format(true,true));_form.Children.Add(formats);
-        var formatOptions=TakeSection(formatStart,"正文格式");
+        // Keep the switch above the native editor so changing its height never moves the way back.
+        _form.Children.Add(TakeSection(formatStart,"正文格式"));
         Field("正文",_plain,"compose-body");_form.Children.Add(_richHost);
         var quotePanel=new StackPanel();quotePanel.Children.Add(_include);quotePanel.Children.Add(_quoteText);_quote.Content=quotePanel;_quote.IsVisible=false;_form.Children.Add(_quote);
         _include.IsCheckedChanged+=(_,_)=>{if(!_binding && _draft is {Quote:{} q} d)Persist(d with{Quote=q with{Included=_include.IsChecked==true}});};
-        AddFiles();_form.Children.Add(formatOptions);_form.Children.Add(profileOptions);AddSendPlan();
+        AddFiles();_form.Children.Add(profileOptions);AddSendPlan();
         Field("模板",_templates,"compose-template");
         var tools=new WrapPanel();Button(tools,"插入模板","compose-insert",InsertTemplate);
         Button(tools,"拼写检查","compose-spell",async()=>{await Flush();if(_draft is {} d && _editor is {} e)_status.Text=await e.Spell(d.Body.Plain,_stop.Token);});
