@@ -34,7 +34,8 @@ public sealed partial class MailSearchService : IMailSearch
         TextField("tag","本地标签"),DateField("sent","发送时间（Date）"),DateField("received","接收时间（服务器或 Received）"),
         new("size","原文字节数",SearchKind.Number,[SearchMatch.AtLeast,SearchMatch.AtMost,SearchMatch.Equals]),
         new("read","已读",SearchKind.Boolean,[SearchMatch.Equals]),new("star","星标",SearchKind.Boolean,[SearchMatch.Equals]),
-        TextField("accountid","稳定账户 ID"),TextField("folderid","稳定目录 ID")
+        TextField("accountid","稳定账户 ID"),TextField("folderid","稳定目录 ID"),
+        TextField("fromaddress","发件邮箱地址"),TextField("recipientaddress","可见收件邮箱地址（含抄送、密送）")
     ];
 
     // Keep one searchable row per message. A downloaded IMAP body replaces its summary-only hit.
@@ -198,6 +199,24 @@ public sealed partial class MailSearchService : IMailSearch
         return cmd.ExecuteScalar() is long value ? checked((int)value) : throw new InvalidDataException("邮件已移出原目录，请刷新结果。");
     }, token);
 
+    // Compare one mailbox at a time. A display name can itself look like a different address.
+    private static string? AddressValues(SqliteConnection db, string field)
+    {
+        if (field is not ("fromaddress" or "recipientaddress")) return null;
+        db.CreateFunction<string?, string?, string?, string?>("mb_addresses", (first, cc, bcc) =>
+        {
+            var result = new List<string>();
+            foreach (var text in new[] { first, cc, bcc })
+            {
+                if (string.IsNullOrWhiteSpace(text)) continue;
+                if (!MimeKit.InternetAddressList.TryParse(text, out var list)) return null;
+                result.AddRange(list.Mailboxes.Select(m => m.Address));
+            }
+            return result.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(result);
+        }, isDeterministic: true);
+        return field == "fromaddress" ? "mb_addresses(\"from\",NULL,NULL)" : "mb_addresses(\"to\",cc,bcc)";
+    }
+
     private string Filter(SqliteCommand cmd, FieldCriterion criterion, int index)
     {
         var field = BuiltinFields.SingleOrDefault(f => f.Id == criterion.Field) ?? throw new InvalidDataException("未知搜索字段。");
@@ -231,6 +250,8 @@ public sealed partial class MailSearchService : IMailSearch
         cmd.Parameters.AddWithValue(parameter, value);
         string Compare(string expression) => criterion.Match == SearchMatch.Contains ? $"mb_contains({expression},{parameter})" : $"{expression} = {parameter} COLLATE MB_ORDINAL";
         if (field.Id == "body" && criterion.Match == SearchMatch.Contains) return BodySearchIndex.Contains(cmd, Compare(column), value, parameter + "grams");
+        if (AddressValues(cmd.Connection!, field.Id) is { } addresses)
+            return $"(SELECT max({Compare("value")}) FROM json_each({addresses}))";
         return field.Id == "tag" ? $"EXISTS (SELECT 1 FROM json_each(tag) WHERE {Compare("value")})" : Compare(column);
     }
 

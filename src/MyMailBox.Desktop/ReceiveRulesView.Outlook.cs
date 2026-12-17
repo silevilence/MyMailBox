@@ -59,10 +59,11 @@ internal sealed partial class ReceiveRulesView
         });
         AddField("源规则",choices,"source");
         AddField("应用到本机账户或目录",_outlookScope,"scope");
-        AddField("邮件要移入的本地文件夹",_outlookTarget,"destination");
+        AddField("移动或复制的目标文件夹",_outlookTarget,"destination");
         _outlookScope.SelectionChanged += (_,_) =>
         {
-            _outlookTarget.ItemsSource = _dashboard?.Scopes.Where(s => s.Folder != null && s.Account == (_outlookScope.SelectedItem as SearchScope)?.Account).ToArray();
+            var scope = _outlookScope.SelectedItem as SearchScope;
+            _outlookTarget.ItemsSource = _dashboard?.Scopes.Where(s => s.Folder != null && s.Account == scope?.Account && s.Folder != scope?.Folder).ToArray();
             _outlookTarget.SelectedIndex = -1; Describe();
         };
         choices.SelectionChanged += (_,_) => Describe();
@@ -82,11 +83,12 @@ internal sealed partial class ReceiveRulesView
             detail.Text = string.Join(Environment.NewLine,result.Report);
             if (result.Rule == null) { _status.Text = "此规则包含未映射项目。请参照逐项报告手动迁移。"; return; }
             var saved = (await _service.Dashboard(_stop.Token)).Rules.FirstOrDefault(r => r.Id == result.Rule.Id);
-            if (saved != null) { Edit(saved); _status.Text = "已载入此前导入的规则。"; return; }
-            var preview = await _service.Preview(result.Rule,_stop.Token);
-            Edit(result.Rule);
+            var draft = result.Rule with { Version = saved?.Version ?? 0 };
+            var preview = await _service.Preview(draft, _stop.Token);
+            Edit(draft);
             detail.Text += Environment.NewLine + string.Join(Environment.NewLine,preview.Samples);
             _status.Text = $"已载入停用草稿 · 命中 {preview.Matches} 封，例外 {preview.Exceptions} 封，未知 {preview.Unknown} 封。核对后可保存。";
+            if (saved != null) _status.Text += $" 保存会替换已导入的第 {saved.Version} 版（{(saved.Enabled ? "已启用" : "已停用")}）。";
         });
         var expander = new Expander { Header = "导入经典 Outlook 规则", Content = form };
         AutomationProperties.SetAutomationId(expander,"outlook-rule-import"); _panel.Children.Add(expander);

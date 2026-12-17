@@ -48,3 +48,5 @@ Blocked by: 54, 67, 49
 - 2026-11-19：已接通经典 Outlook 清单转换、目标绑定、例外和动作逐项报告、同一批 MIME 的命中对照和停用草稿。outlook-rules、receive-rules、rule-preview 均通过；代表性真实 Outlook 规则的两端对照待验。
 
 - 2026-11-19：三个来源状态均通过本地转换测试。本机零账户 Outlook 的两个存储均无法执行规则；真实前后命中对照须在支持规则的存储上完成。[本轮验收](../../../docs/validation/2026-11-19-task-000-local.md)
+
+- 2026-12-17：新增地址、原文邮件头、同账户复制及再次导入时的版本提示。outlook-rules 以同批原文对照命中、例外、显示名称误匹配、复制与后续动作，search-fields、search-conditions、receive-rules、rule-preview、rule-stages、cloud-rules 通过。真实 Outlook 规则存储上的前后对照暂缓。

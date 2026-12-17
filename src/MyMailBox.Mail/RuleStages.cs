@@ -95,11 +95,19 @@ public sealed partial class ReceiveRuleService
                     var detail = await Outbound.ApplyAutomatic(record.Operation,work.Account,folder,key,action.Kind==RuleActionKind.AutoForward,action.MailArgument??"",token);
                     Record(record,detail.Skipped ? "skipped" : "done",detail.Detail,key);notes.Add(detail.Detail);
                 }
-                else if(action.Kind==RuleActionKind.Move)
+                else if (action.Kind is RuleActionKind.Move or RuleActionKind.Copy)
                 {
-                    var row=(await mailActions.Apply(new MailActionRequest(work.Account,folder,[key],MailAction.Move,action.Destination){OperationId=record.Operation},token)).Single();
-                    if(!row.Success)throw new InvalidDataException(row.Detail);
-                    folder=action.Destination!.Value;key=row.DestinationKey ?? key;Record(record,"done",row.Detail,key,row.UndoId);notes.Add(row.Detail);
+                    var operation = action.Kind == RuleActionKind.Copy ? MailAction.Copy : MailAction.Move;
+                    var request = new MailActionRequest(work.Account, folder, [key], operation, action.Destination) { OperationId = record.Operation };
+                    var row = (await mailActions.Apply(request, token)).Single();
+                    if (!row.Success) throw new InvalidDataException(row.Detail);
+                    if (operation == MailAction.Move)
+                    {
+                        folder = action.Destination!.Value;
+                        key = row.DestinationKey ?? key;
+                    }
+                    Record(record, "done", row.Detail, row.DestinationKey, row.UndoId);
+                    notes.Add(row.Detail);
                 }
                 else
                 {

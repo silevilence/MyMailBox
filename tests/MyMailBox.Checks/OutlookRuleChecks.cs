@@ -111,8 +111,54 @@ internal static class OutlookRuleChecks
             MailChecks.Check(OutlookRuleImport.Convert(inventory,blocked,scope,destination).Rule==null,"Unsupported rule became executable");
         MailChecks.Check(OutlookRuleImport.Convert(inventory,source,scope,null).Rule==null,"Move destination inferred");
         MailChecks.Check(OutlookRuleImport.Convert(inventory,source,scope,destination with { Account=Guid.NewGuid() }).Rule==null,"Cross-account move mapping accepted");
+        await CheckAddressesAndCopy(store, protocols, rules, inventory, scope, destination);
         await File.WriteAllTextAsync(file,"{}");
         await PluginChecks.Reject(()=>OutlookRuleImport.Read(file,default),"规则清单");
         Console.WriteLine("PASS Outlook rule inventory: same MIME corpus, explicit account/destination, order, exceptions, stop, disabled draft, unsupported actions, malformed input");
+    }
+
+    private static async Task CheckAddressesAndCopy(SqliteMailStore store, ProtocolMailService protocols, ReceiveRuleService rules,
+        OutlookRuleInventory inventory, SearchScope scope, SearchScope destination)
+    {
+        var copy = new OutlookRulePart(1, 5, "copy", ["Archive", "entry", "store"], false, "Map folder");
+        var source = new OutlookSourceRule("团队来信", 8, true, true, 0,
+            [new(1, 17, "sender-address", ["sales@", "orders@"], true, ""),
+             new(2, 16, "recipient-address", ["team@"], true, ""),
+             new(3, 15, "header", ["X-Project: trial"], true, "")],
+            [new(1, 16, "recipient-address", ["private@"], true, "")],
+            [copy, new(2, 19, "mark-read", [], true, "")]);
+        var mapped = OutlookRuleImport.Convert(inventory, source, scope, destination);
+        var draft = mapped.Rule ?? throw new Exception(string.Join("/", mapped.Report));
+        MailChecks.Check(!draft.Enabled && draft.Actions[0].Kind == RuleActionKind.Copy &&
+            OutlookRuleImport.Convert(inventory, source, scope, null).Rule is null &&
+            OutlookRuleImport.Convert(inventory, source, scope, scope).Rule is null &&
+            OutlookRuleImport.Convert(inventory, source with { Actions = [copy, copy] }, scope, destination).Rule is null,
+            "Copy must be explicitly mapped once to another folder");
+        async Task<Guid> Deliver(string subject, string from, string cc, string project = "trial")
+        {
+            var raw = Encoding.UTF8.GetBytes($"From: {from}\r\nTo: other@example.invalid\r\nCc: {cc}\r\nSubject: {subject}\r\nX-Project: {project}\r\n\r\nhello");
+            return await store.Import(SqliteMailStore.Inbox, raw, await new MimeReader().Parse(raw));
+        }
+        const string team = "team@example.invalid", sales = "sales@example.invalid";
+        await Deliver("match", sales, team);
+        await Deliver("display-only", "\"sales@example.invalid\" <user@example.invalid>", team);
+        await Deliver("cc-name", sales, "\"team@example.invalid\" <user@example.invalid>");
+        await Deliver("wrong-header", sales, team, "private");
+        await Deliver("except", sales, team + ", private@example.invalid");
+        var preview = await rules.Preview(draft);
+        MailChecks.Check(preview.Matches == 1 && preview.Exceptions == 1 && preview.Samples.Contains("命中 · match") &&
+            preview.Effects[0].Contains("复制") && preview.Effects[0].Contains(destination.Name), "Address/header preview broadened");
+        var search = new MailSearchService(store, protocols);
+        var page = await search.Search(new([new("recipientaddress", SearchMatch.Equals, team)]));
+        MailChecks.Check(page.Items.Count == 4, "Address field matched the display name or ignored Cc");
+        await rules.Save(draft with { Enabled = true, IncludeHistory = true });
+        var key = await Deliver("copy", "orders@example.invalid", team);
+        await rules.Process();
+        var run = (await rules.Dashboard()).Runs.Single();
+        var log = await rules.Actions(run.Id);
+        MailChecks.Check(run.State == "applied" && log.Count == 2 && log[0].Target != key.ToString() &&
+            log[0].Target == (await protocols.Messages(SqliteMailStore.LocalAccount, destination.Folder!.Value, 0, 10)).Items.Single().Key &&
+            log[1].Key == key.ToString() && log[1].Source == scope.Folder && await rules.Process() == 0,
+            "Copy changed the source for a later action or ran twice");
     }
 }

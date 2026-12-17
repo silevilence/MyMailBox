@@ -1,6 +1,6 @@
 namespace MyMailBox.Contracts;
 
-public enum RuleActionKind { Read, Unread, Star, Unstar, Label, Move, AutoReply, AutoForward }
+public enum RuleActionKind { Read, Unread, Star, Unstar, Label, Move, AutoReply, AutoForward, Copy }
 public sealed record RuleAction(RuleActionKind Kind, string? Label = null, Guid? Destination = null) { public string? MailArgument { get; init; } }
 public sealed record ReceiveRule(Guid Id, int Version, string Name, Guid? Account, Guid? Folder,
     string Condition, string Exception, RuleAction[] Actions, int Order, bool Enabled, bool Stop, bool IncludeHistory) { public string? MailApproval { get; init; } }

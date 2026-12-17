@@ -32,7 +32,7 @@ internal sealed partial class ReceiveRulesView : UserControl, IDisposable
         _scope.ItemTemplate = _destination.ItemTemplate = new FuncDataTemplate<SearchScope>((s, _) => new TextBlock { Text = s?.Name });
         _panel.Children.Add(new TextBlock
         {
-            Text = "微软、Exchange 和插件邮箱按规则范围下载原文。标记和移动作用于已下载的本地副本，服务器邮件保持原状。",
+            Text = "微软、Exchange 和插件邮箱按规则范围下载原文。标记、移动和复制作用于已下载的本地副本，服务器邮件保持原状。",
             TextWrapping = TextWrapping.Wrap
         });
         AddOutlookImport();
@@ -44,10 +44,10 @@ internal sealed partial class ReceiveRulesView : UserControl, IDisposable
         _kind.ItemsSource = Enum.GetValues<RuleActionKind>();
         _kind.ItemTemplate = new FuncDataTemplate<RuleActionKind>((k, _) => new TextBlock { Text = ActionName(k) });
         Field("动作", _kind, "rule-kind"); var argumentLabel = new TextBlock(); _panel.Children.Add(argumentLabel); _panel.Children.Add(_label);
-        AutomationProperties.SetAutomationId(_label,"rule-label"); Field("移动到", _destination, "rule-target");
+        AutomationProperties.SetAutomationId(_label,"rule-label"); Field("移动或复制到", _destination, "rule-target");
         _kind.SelectionChanged += (_, _) => { _label.IsEnabled = _kind.SelectedItem is RuleActionKind.Label or RuleActionKind.AutoReply or RuleActionKind.AutoForward;
             argumentLabel.Text = _kind.SelectedItem switch { RuleActionKind.AutoReply => "自动回复正文",RuleActionKind.AutoForward => "固定转发邮箱地址",_ => "标签名" };
-            AutomationProperties.SetName(_label,argumentLabel.Text); _destination.IsEnabled = _kind.SelectedItem is RuleActionKind.Move; }; _kind.SelectedIndex = 0;
+            AutomationProperties.SetName(_label,argumentLabel.Text); _destination.IsEnabled = _kind.SelectedItem is RuleActionKind.Move or RuleActionKind.Copy; }; _kind.SelectedIndex = 0;
         _scope.SelectionChanged += (_, _) => FilterTargets();
         _actions.ItemTemplate = new FuncDataTemplate<RuleAction>((a, _) => new TextBlock { Text = a is null ? "" : ActionName(a.Kind) + " " + (a.MailArgument ?? a.Label ?? _dashboard?.Scopes.FirstOrDefault(s => s.Folder == a.Destination && a.Destination.HasValue)?.Name) });
         var tools = new WrapPanel(); Button(tools, "添加动作", "rule-add-action", () => { AddAction(); return Task.CompletedTask; });
@@ -88,7 +88,7 @@ internal sealed partial class ReceiveRulesView : UserControl, IDisposable
     {
         try { await work(); } catch (OperationCanceledException) { } catch (Exception e) { if (!_stop.IsCancellationRequested) _status.Text = e.Message; }
     }
-    private static string ActionName(RuleActionKind k) => k switch { RuleActionKind.Read => "标为已读", RuleActionKind.Unread => "标为未读", RuleActionKind.Star => "加星标", RuleActionKind.Unstar => "取消星标", RuleActionKind.Label => "添加标签", RuleActionKind.AutoReply => "自动回复", RuleActionKind.AutoForward => "转发可读正文", _ => "移动邮件" };
+    private static string ActionName(RuleActionKind k) => k switch { RuleActionKind.Read => "标为已读", RuleActionKind.Unread => "标为未读", RuleActionKind.Star => "加星标", RuleActionKind.Unstar => "取消星标", RuleActionKind.Label => "添加标签", RuleActionKind.AutoReply => "自动回复", RuleActionKind.AutoForward => "转发可读正文", RuleActionKind.Copy => "复制邮件", _ => "移动邮件" };
     private void FilterTargets()
     {
         _destination.ItemsSource = _dashboard?.Scopes.Where(s => s.Folder.HasValue && s.Account == (_scope.SelectedItem as SearchScope)?.Account).ToArray();
@@ -97,8 +97,9 @@ internal sealed partial class ReceiveRulesView : UserControl, IDisposable
     {
         if (_kind.SelectedItem is not RuleActionKind kind) return;
         var target = (_destination.SelectedItem as SearchScope)?.Folder;
-        if (kind == RuleActionKind.Move && target is null) throw new InvalidDataException("请先选择账户范围和移动目标。");
-        _draft.Add(new(kind, kind == RuleActionKind.Label ? _label.Text : null, kind == RuleActionKind.Move ? target : null) { MailArgument = kind is RuleActionKind.AutoReply or RuleActionKind.AutoForward ? _label.Text?.Trim() : null }); ShowActions();
+        bool needsTarget = kind is RuleActionKind.Move or RuleActionKind.Copy;
+        if (needsTarget && target is null) throw new InvalidDataException("请先选择账户范围和目标目录。");
+        _draft.Add(new(kind, kind == RuleActionKind.Label ? _label.Text : null, needsTarget ? target : null) { MailArgument = kind is RuleActionKind.AutoReply or RuleActionKind.AutoForward ? _label.Text?.Trim() : null }); ShowActions();
     }
     private void ShowActions()
     {

@@ -44,6 +44,8 @@ public sealed partial class MailSearchService
                     unavailable.Add(criterion.Field); return "NULL";
                 }
                 var column = "\"" + field.Id + "\"";
+                var addresses = AddressValues(db, field.Id);
+                if (addresses != null && criterion.Match == SearchMatch.Exists) return $"CASE WHEN {addresses} IS NOT NULL THEN 1 END";
                 if (criterion.Match == SearchMatch.Exists) return $"CASE WHEN {column} IS NOT NULL AND {column} <> '' THEN 1 END";
                 if (field.Kind != SearchKind.Text)
                 {
@@ -77,6 +79,7 @@ public sealed partial class MailSearchService
                 });
                 if (!preview && field.Id == "body" && mode == SearchMatch.Contains)
                     return BodySearchIndex.Contains(cmd, $"{fn}({column},{param})", criterion.Value, param + "grams");
+                if (addresses != null) return $"(SELECT max({fn}(value,{param})) FROM json_each({addresses}))";
                 return field.Id == "tag" ? $"CASE WHEN tag IS NOT NULL THEN EXISTS(SELECT 1 FROM json_each(tag) WHERE {fn}(value,{param})) END" : $"{fn}({column},{param})";
             }
             if (node.Logic == ConditionLogic.Not && node.Children.Length == 1) return "(NOT " + Visit(node.Children[0], depth + 1) + ")";

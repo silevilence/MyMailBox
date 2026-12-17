@@ -72,6 +72,7 @@ internal static class LocalSampleUiChecks
         ui.Text("outlook-rule-file", inventory); ui.Click("outlook-rule-open"); ui.Status("rule-status", "1 条规则");
         ui.Select("outlook-rule-scope", 0); ui.Click("outlook-rule-convert"); ui.Status("rule-status", "已载入停用草稿");
         ui.Click("rule-save"); ui.Status("rule-status", "已保存「桌面导入对照」");
+        ui.Select("outlook-rule-scope", 0); ui.Click("outlook-rule-convert"); ui.Status("rule-status", "保存会替换已导入的第 1 版");
         var protocols = new ProtocolMailService(store);
         var rules = new ReceiveRuleService(store, new(store, protocols), protocols);
         if (rules.Dashboard().GetAwaiter().GetResult().Rules.Single(x => x.Name == sourceRule.Name).Enabled)

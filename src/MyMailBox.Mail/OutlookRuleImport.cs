@@ -57,10 +57,17 @@ public static class OutlookRuleImport
                 case (2,"categories") when part.Candidate && part.Values.Length>0 && part.Values.All(v => !string.IsNullOrWhiteSpace(v)):
                     foreach (var value in part.Values) actions.Add(new(RuleActionKind.Label,value));
                     report.Add(label+" → 标签 "+string.Join("、",part.Values)); break;
-                case (1,"move") when part.Values.Length == 3 && part.Values.All(v => !string.IsNullOrWhiteSpace(v)):
-                    if (source.Actions.Count(p=>p.Type==1)>1 || destination?.Folder == null || destination.Account != scope.Account)
-                        errors.Add(label+"需要单独映射到此账户的一个目标目录：" + part.Values[0]);
-                    else { actions.Add(new(RuleActionKind.Move,Destination:destination.Folder)); report.Add(label+" → "+part.Values[0]+" → "+destination.Name); }
+                case (1,"move") or (5,"copy") when part.Values.Length == 3 && part.Values.All(v => !string.IsNullOrWhiteSpace(v)):
+                    if (source.Actions.Count(p => p.Type is 1 or 5) > 1)
+                        errors.Add(label + "包含多个移动或复制目标，请手动核对动作顺序和目录。");
+                    else if (destination?.Folder == null || destination.Folder == scope.Folder || destination.Account != scope.Account)
+                        errors.Add(label + "需要映射到此账户的另一个目录：" + part.Values[0]);
+                    else
+                    {
+                        bool copy = part.Type == 5;
+                        actions.Add(new(copy ? RuleActionKind.Copy : RuleActionKind.Move, Destination: destination.Folder));
+                        report.Add(label + (copy ? " · 复制 " : " · 移动 ") + part.Values[0] + " → " + destination.Name);
+                    }
                     break;
                 default: errors.Add($"{label}（{part.Type} · {part.Field}）需手动迁移。"); break;
             }
@@ -83,12 +90,16 @@ public static class OutlookRuleImport
             foreach (var part in parts)
             {
                 string[] fields = (part.Type,part.Field) switch {
-                    (2,"subject") => ["subject"], (13,"body") => ["body"], (14,"subject-or-body") => ["subject","body"], _ => []
+                    (2,"subject") => ["subject"], (13,"body") => ["body"], (14,"subject-or-body") => ["subject","body"],
+                    (15,"header") => ["header"], (16,"recipient-address") => ["recipientaddress"], (17,"sender-address") => ["fromaddress"],
+                    _ => []
                 };
                 if (fields.Length == 0 || !part.Candidate || part.Values.Length == 0 || part.Values.Any(string.IsNullOrWhiteSpace))
                 {
                     errors.Add($"{kind} {part.Index}（{part.Type} · {part.Field}）需手动核对。"); continue;
                 }
+                if (part.Type == 16) report.Add("仅检查原文中可见的收件、抄送和密送地址。");
+                if (part.Type == 17) report.Add("按发件人 From 的邮箱地址匹配，忽略显示名称。");
                 var predicates = from field in fields from value in part.Values select field + ":" + Quote(value);
                 var group = "(" + string.Join(" OR ", predicates) + ")";
                 groups.Add(group); report.Add($"{kind} {part.Index} → {group}");

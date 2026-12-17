@@ -32,6 +32,7 @@ public sealed partial class ReceiveRuleService(SqliteMailStore store, MailSearch
         var library = await search.Library(token);
         if (rule.Enabled && !library.Scopes.Any(s => s.Account == rule.Account && s.Folder == rule.Folder)) throw new InvalidDataException("规则范围已缺失，请修复后启用。");
         search.ValidateCondition(Conditions(rule));
+        var sourceFolder = rule.Folder;
         foreach (var a in rule.Actions)
         {
             if (SendsMail(a))
@@ -41,8 +42,10 @@ public sealed partial class ReceiveRuleService(SqliteMailStore store, MailSearch
                     throw new InvalidDataException("保存外发规则前请试运行并确认收件人和范围。");
             }
             if (!Enum.IsDefined(a.Kind) || a.Kind == RuleActionKind.Label && string.IsNullOrWhiteSpace(a.Label)) throw new InvalidDataException("动作或标签值无效。");
-            if (a.Kind == RuleActionKind.Move && (a.Destination is null || !library.Scopes.Any(s => s.Folder == a.Destination && s.Account == rule.Account)))
-                throw new InvalidDataException("移动需要明确的账户及同账户目标目录。");
+            if (a.Kind is RuleActionKind.Move or RuleActionKind.Copy &&
+                (a.Destination is null || a.Destination == sourceFolder || !library.Scopes.Any(s => s.Folder == a.Destination && s.Account == rule.Account)))
+                throw new InvalidDataException("移动或复制需要明确的账户及同账户下的其他目录。");
+            if (a.Kind == RuleActionKind.Move) sourceFolder = a.Destination;
         }
         if (!rule.Enabled || !rule.Actions.Any(SendsMail)) rule = rule with { MailApproval = null };
         using var db = store.Open(); using var tx = db.BeginTransaction(); using var c = db.CreateCommand(); c.Transaction = tx;
