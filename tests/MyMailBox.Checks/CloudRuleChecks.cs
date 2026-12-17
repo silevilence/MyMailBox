@@ -42,6 +42,7 @@ internal static partial class GraphChecks
         Check((await protocols.Messages(account.Id, folder.Id, 0, 10)).Items.Single().Starred, "Local star was not stored");
         await receiver.Receive(account, 20, default);
         Check(await rules.Process() == 0 && downloads == 2, "Repeated delta replayed a rule or download");
+        await DownloadedActions(store, protocols, account.Id, folder.Id);
         await ProviderRules(store, accounts, protocols, rules, rule);
         await rules.Save(rule with { Enabled = false });
         handler.Respond = request => request.RequestUri!.AbsolutePath.EndsWith("/inbox")
@@ -52,6 +53,30 @@ internal static partial class GraphChecks
         await receiver.Receive(account, 20, default);
         Check(await rules.Process() == 0, "Disabled rule triggered");
         Console.WriteLine("PASS Graph inbox rules: baseline, deferred body, restart, duplicate delta and local marking");
+    }
+
+    private static async Task DownloadedActions(SqliteMailStore store, ProtocolMailService protocols, Guid account, Guid folder)
+    {
+        var tasks = new MailAutomationService(store, new(store, protocols), protocols);
+        var dest = await protocols.Create(SqliteMailStore.LocalAccount, null, "本机备份");
+        var output = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(store.DatabasePath)!, "export")).FullName;
+        var plan = new AutomationPlan(Guid.NewGuid(), 0, "保存已下载原文", new(account, folder, "", "count=1", 0, 0), true)
+        {
+            Target = new(account, folder, false, "", null, null, 0, 0, false, "", SearchOrder.Oldest, 10, 0, null),
+            Actions = [new(TaskActionKind.Copy, dest), new(TaskActionKind.Label, Argument: "已备份"), new(TaskActionKind.ExportEml, Argument: output)]
+        };
+        var report = await tasks.Inspect(plan);
+        Check(report.Result == ConditionResult.True && report.Values.Single(v => v.Id == "count").Basis.Contains("本地") &&
+            report.Values.Where(v => v.Id is "pending" or "quota").All(v => v.Value is null), "Downloaded count misrepresented server state");
+        var remote = await tasks.Inspect(plan with { When = plan.When with { Folder = null } });
+        Check(remote.Result == ConditionResult.Unknown, "A downloaded copy was counted as an entire online mailbox");
+        await Reject(() => tasks.Save(plan with { Actions = [new(TaskActionKind.DeletePermanently)] }), "删除");
+        var preview = await tasks.PreviewActions(plan);
+        Check(preview.Selected == 1 && !Directory.EnumerateFiles(output).Any(), "Downloaded action preview wrote data");
+        plan = await tasks.Save(plan);
+        var run = await tasks.Advance((await tasks.Start(plan.Id, "manual")).Id);
+        Check(run.Done == 1 && (await store.List(dest, 0, 10)).Items.Count == 1 &&
+            Directory.GetFiles(output, "*.eml").Length == 1 && (await store.List(folder, 0, 10)).Items.Count == 1, "Local copy/label/export failed: " + run.Detail);
     }
 
     private static async Task ProviderRules(SqliteMailStore store, AccountService accounts, ProtocolMailService protocols,

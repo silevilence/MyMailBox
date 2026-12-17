@@ -38,7 +38,7 @@ public sealed partial class MailAutomationService
         if(p.Actions.Length==0)return;
         if(p.Target?.Account is not {} source)throw new InvalidDataException("组合动作需要明确的来源账户。");
         var accounts=await new AccountService(_store).List(token);var account=accounts.FirstOrDefault(a=>a.Enabled&&a.Id==source);
-        if(account is null || account.Provider is not ("local" or "imap" or "imap-smtp" or "pop3"))throw new InvalidDataException("此账户未提供任务动作能力。");
+        if(account is null || !ProtocolMailService.CanOrganize(account.Provider, account.Capabilities))throw new InvalidDataException("此账户未提供任务动作能力。");
         var scopes=(await Library(token)).Scopes;
         for(int i=0;i<p.Actions.Length;i++)
         {
@@ -53,7 +53,8 @@ public sealed partial class MailAutomationService
             }
             if(a.Kind is TaskActionKind.SaveAttachments or TaskActionKind.ExportEml)
             {
-                if(account.Provider is not ("local" or "pop3"))throw new InvalidDataException("自动导出需要本地完整原文，请先归档远端邮件。");
+                if (account.Provider != "local" && !ProtocolMailService.HasDownloadedMail(account.Provider))
+                    throw new InvalidDataException("自动导出需要本地完整原文，请先归档远端邮件。");
                 if(string.IsNullOrWhiteSpace(a.Argument)||!Path.IsPathFullyQualified(a.Argument)||!Directory.Exists(a.Argument))throw new InvalidDataException("请选择已有的导出目录。");
             }
             if(a.Kind is TaskActionKind.Notify or TaskActionKind.Label && string.IsNullOrWhiteSpace(a.Argument))throw new InvalidDataException("请输入通知或分类文本。");

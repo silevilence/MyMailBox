@@ -44,3 +44,5 @@ Blocked by: 75, 58, 42
 ## Comments
 
 - 2026-11-16：用户确认任务拆分后创建，尚未开始开发。
+
+- 2026-12-17：微软、Exchange 和插件邮箱已下载的完整原文可以参与本地目录统计、标记、复制、导出和归档任务。保持整箱、待同步及配额未知，不开放云端自动删除。cloud-rules 用组织账户样本验证预演无写入、复制及导出，task-actions、task-conditions、task-targets、task-archive 通过。

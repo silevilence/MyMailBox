@@ -28,6 +28,11 @@ internal sealed partial class AutomationView : UserControl,IDisposable
         Button(top,"载入任务","auto-load",()=>{if(_plans.SelectedItem is AutomationPlan p)Load(p);return Task.CompletedTask;});
         Button(top,"新建任务","auto-new",()=>{Load(null);return Task.CompletedTask;});_panel.Children.Add(top);
         Field(_panel,"任务名称",_name,"auto-name");Scope(_scope);Field(_panel,"统计范围",_scope,"auto-scope");
+        _panel.Children.Add(new TextBlock
+        {
+            Text = "微软、Exchange 和插件邮箱请选择“已下载”或其他本地目录。任务统计和整理本机副本，不会改变服务器上的邮件。",
+            TextWrapping = TextWrapping.Wrap
+        });
         MailConditionInput.Add(_panel,"筛选要统计的邮件（可选）",_filter,"auto-filter");Field(_panel,"运行条件",_condition,"auto-condition-kind");
         Field(_panel,"邮件封数",_threshold,"auto-threshold");
         var advanced=new StackPanel{Spacing=5};

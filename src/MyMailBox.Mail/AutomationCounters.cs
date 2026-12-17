@@ -31,6 +31,13 @@ public sealed partial class MailSearchService
         c.CommandText="SELECT provider FROM accounts WHERE ($a IS NULL OR id=$a) AND enabled AND NOT removed";
         var providers=new List<string>();using(var r=c.ExecuteReader())while(r.Read())providers.Add(r.GetString(0));
         if(providers.Count==0){complete=false;pending=null;basis="账户缺失或停用";}
+        else if (scope.Folder.HasValue && scope.Account.HasValue && providers.Count == 1 &&
+            ProtocolMailService.HasDownloadedMail(providers[0]))
+        {
+            // These folders contain local MIME copies; they are not a server-side folder listing.
+            basis = "本地下载目录快照，仅统计已保存的原文";
+            pending = null;
+        }
         else if(providers.Any(p=>p is not ("local" or "pop3")))
         {
             complete=false;pending=null;basis="远端统计需要已同步的具体目录";
