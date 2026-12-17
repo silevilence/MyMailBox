@@ -57,8 +57,21 @@ internal static class Program
             ui.Find("nav-diagnostics"); // Startup contributes pages incrementally; wait for the last registration.
             if (args.Length == 0 && !readingOnly)
             {
-                ui.Click("nav-welcome/welcome"); ui.Select("guide-topic", 3); ui.Click("guide-read"); ui.Result("查看逐项报告");
-                ui.Select("guide-topic", 6); ui.Click("guide-read"); ui.Result("upgrade-state.json");
+                ui.Click("nav-welcome/welcome");
+                void ReadTopic(string title, string expected)
+                {
+                    var topics = ui.Find("guide-topic").AsComboBox();
+                    topics.Expand();
+                    topics.Items.Single(item => item.Text == title).Select();
+                    topics.Collapse();
+                    ui.Click("guide-read");
+                    ui.Result(expected);
+                }
+                ReadTopic("让新邮件自动归类", "下载中断后，下次同步继续");
+                ReadTopic("迁移经典 Outlook 账户和规则", "导入的规则处于停用状态");
+                ReadTopic("导入 PST、核对结果和续传", "查看逐项报告");
+                ReadTopic("更新和故障恢复", "upgrade-state.json");
+                Console.WriteLine("PASS offline guide: inbox rules, Outlook account and rule import, PST reports and upgrade recovery");
             }
             if (readingOnly)
             {
