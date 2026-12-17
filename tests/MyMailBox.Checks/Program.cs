@@ -105,6 +105,7 @@ if (args.Length == 0 || args.Contains("receive-rules")) await ReceiveRuleChecks.
 if (args.Length == 0 || args.Contains("search-fields")) await SearchChecks.Fields();
 if (args.Contains("imap-conflicts")) await ConflictChecks.Run();
 if (args.Contains("imap-sync")) await ProtocolChecks.ImapSync();
+if (args.Contains("preset-loopback")) await ProtocolChecks.PresetLoopback();
 if (args.Contains("protocol-live")) await ProtocolChecks.Live();
 if (args.Contains("protocol-faults")) await ProtocolChecks.Faults();
 if (args.Length == 0 || args.Contains("selectors")) await SelectionChecks.Run();

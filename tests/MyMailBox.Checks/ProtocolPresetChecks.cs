@@ -84,4 +84,63 @@ internal static partial class ProtocolChecks
         }
         Console.WriteLine("PASS "+id+" ordinary plug-in, TLS defaults, explicit selection, removal/re-enable preserves settings, credential binding; vendor login not exercised");
     }
+
+    public static async Task PresetLoopback()
+    {
+        var pin = File.ReadAllText(Path.Combine(PluginChecks.Repository, "artifacts/protocol-acceptance/certificate-sha256.txt")).Trim();
+        foreach (var plugin in new[] { "qq-mail", "netease-mail" })
+        {
+            var home = Path.Combine(Environment.GetEnvironmentVariable("MYMAILBOX_HOME")!, plugin);
+            var pages = new Contributions();
+            await using var runtime = new PluginRuntime(pages);
+            var config = DefaultProfile.Ordinary.Instances.Single(i => i.Id == plugin);
+            var definition = DefaultProfile.Catalog(home).Find(config);
+            var options = new PluginOptions { InstanceId = plugin };
+            await runtime.Start(definition, options);
+            var store = new SqliteMailStore(home);
+            var account = await new AccountService(store).Save(new(null, "回环收发", "imap-smtp", "alice@localhost"));
+            ProtocolMailService Service() => new(store, () => pages.ProtocolPresets.Select(p => p with
+            {
+                IncomingHost = "127.0.0.1", OutgoingHost = "127.0.0.1", IncomingPort = 3993, OutgoingPort = 3465
+            }).ToArray());
+            var client = Service();
+            var initial = (await client.Presets()).Single().ForAddress(account.Address);
+            var setup = initial with
+            {
+                Incoming = initial.Incoming! with { CertificateSha256 = pin },
+                Outgoing = initial.Outgoing! with { CertificateSha256 = pin }
+            };
+            await client.Save(account.Id, setup, "local-alice", "local-alice");
+            var op = Guid.NewGuid();
+            var title = "预设复验-" + op.ToString("N");
+            var part = await new MailDraftStore(store).AddPart(op, account.Id, "样本.bin", new MemoryStream([1, 2, 3, 255]), false);
+            await client.Enqueue(op, account.Id, new(account.Address, "", "", title, "中文回环正文") { PartIds = [part.Id] });
+            MailChecks.Check((await client.Deliver(op)).State == "sent", "Local SMTP did not accept preset mail");
+            var folder = "中文收件-" + op.ToString("N");
+            await client.Create(account.Id, null, folder);
+            var folders = await client.Folders(account.Id);
+            MailChecks.Check(folders.Any(f => f.Name == folder), "Preset did not round-trip a Unicode folder");
+            var path = folders.Single(f => f.Role == "inbox").Path;
+            await client.Sync(account.Id, path, 5);
+            var message = (await client.CachedPage(account.Id, path, 0, 5)).Items.Single(m => m.Subject == title);
+            var opened = await client.OpenMessage(account.Id, path, message, true);
+            using var mime = MimeKit.MimeMessage.Load(new MemoryStream(await store.Read(opened.LocalId)));
+            using var bytes = new MemoryStream();
+            var attachment = mime.Attachments.OfType<MimeKit.MimePart>().Single();
+            await attachment.Content!.DecodeToAsync(bytes);
+            MailChecks.Check(opened.Text.Contains("中文回环正文") && attachment.FileName == "样本.bin" &&
+                bytes.ToArray().SequenceEqual(new byte[] { 1, 2, 3, 255 }), "Preset changed the original or attachment");
+            await runtime.Stop(plugin);
+            client = Service();
+            await Reject(() => client.Sync(account.Id, path, 5), "停用");
+            MailChecks.Check((await client.OpenMessage(account.Id, path, message, false)).LocalId == opened.LocalId,
+                "Unloading a preset blocked offline reading");
+            await runtime.Start(definition, options);
+            await client.Deliver(op);
+            MailChecks.Check((await client.Sync(account.Id, path, 5)).Added == 0 &&
+                (await client.CachedPage(account.Id, path, 0, 5)).Items.Single(m => m.Subject == title).LocalId == opened.LocalId,
+                "Preset restart repeated delivery or changed local identity");
+            Console.WriteLine($"PASS {plugin} loopback only: SMTP/IMAP, Unicode folder, MIME attachment, offline reading and restart");
+        }
+    }
 }
