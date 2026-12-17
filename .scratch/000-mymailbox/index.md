@@ -119,7 +119,7 @@ flowchart TD
 | [36 通过本地 Exchange 提供者浏览并读取邮件](issues/36-ews-read.md) | 条件路线：需要本地 Exchange/EWS 时 | [35](issues/35-exchange-discovery.md)、[12](issues/12-selectors.md)、[13](issues/13-mime-baseline.md) | needs-info | 进行中 |
 | [37 完成公司 Exchange 的写信和邮件操作](issues/37-ews-send.md) | 条件路线：需要本地 Exchange/EWS 时 | [36](issues/36-ews-read.md)、[26](issues/26-reply-forward.md) | needs-info | 进行中 |
 | [38 持续同步公司 Exchange 并恢复断网](issues/38-ews-sync.md) | 条件路线：需要本地 Exchange/EWS 时 | [36](issues/36-ews-read.md)、[18](issues/18-storage-recovery.md) | needs-info | 进行中 |
-| [39 通过 Microsoft 365 组织账户完成收发](issues/39-exchange-online.md) | 条件路线：需要 Exchange Online 时 | [32](issues/32-graph-login.md)、[33](issues/33-graph-send.md)、[34](issues/34-graph-sync.md) | needs-info | 进行中 |
+| [39 通过 Microsoft 365 组织账户完成收发](issues/39-exchange-online.md) | 首版已选的组织账户路线 | [32](issues/32-graph-login.md)、[33](issues/33-graph-send.md)、[34](issues/34-graph-sync.md) | needs-info | 进行中 |
 | [40 自动接收多个账户并展示统一同步状态](issues/40-multi-sync.md) | 必做 | [21](issues/21-imap-sync.md)、[31](issues/31-pop3.md)、[06](issues/06-ui-contributions.md) | ready-for-agent | 完成 |
 | [41 管理目录及邮件标签已读星标](issues/41-folders-flags.md) | 必做 | [21](issues/21-imap-sync.md)、[12](issues/12-selectors.md) | ready-for-agent | 完成 |
 | [42 在同一邮箱内复制移动和删除邮件](issues/42-same-store-actions.md) | 必做 | [41](issues/41-folders-flags.md) | ready-for-agent | 完成 |
