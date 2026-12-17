@@ -16,18 +16,7 @@ internal sealed class OutlookAccountsView : UserControl, IDisposable
     private readonly TextBlock _source = new() { TextWrapping = TextWrapping.Wrap }, _result = new() { TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _fields = new() { Spacing = 8, IsVisible = false };
     private readonly EndpointFields _incoming = new("收件"), _outgoing = new("发件");
-    private readonly ComboBox _provider = new()
-    {
-        ItemsSource = new Choice[]
-        {
-            new(GraphProvider.Personal, "Outlook.com（个人账户）"),
-            new(GraphProvider.Organization, "Microsoft 365（工作或学校账户）"),
-            new("exchange-eas", "公司 Exchange（ActiveSync）"),
-            new("imap-smtp", "IMAP + SMTP"), new("imap", "IMAP（仅收）"),
-            new("pop3", "POP3（仅收）"), new("smtp", "SMTP（仅发）")
-        },
-        ItemTemplate = new FuncDataTemplate<Choice>((c, _) => new TextBlock { Text = c?.Label })
-    };
+    private readonly ComboBox _provider = AccountProviderChoices.Picker(AccountProviderChoices.OutlookImport);
     private readonly Button _commit, _connect = new() { IsVisible = false };
     private (string Provider, Guid Id)? _last;
     private string SelectedProvider => (_provider.SelectedItem as Choice)?.Id ?? throw new InvalidDataException("请选择邮箱类型。");

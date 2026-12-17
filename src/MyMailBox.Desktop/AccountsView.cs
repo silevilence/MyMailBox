@@ -13,10 +13,7 @@ public sealed class AccountsView : UserControl, IDisposable
     private readonly IAccountService _service;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ComboBox _accounts = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox _provider = new() { ItemsSource = new[] { "本地邮箱", "IMAP + SMTP", "IMAP（仅收）", "SMTP（仅发）", "POP3（仅收）", "Outlook.com（个人账户）", "公司 Exchange（ActiveSync）", "Microsoft 365（工作或学校账户）" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private static readonly string[] BuiltinTypes = ["local", "imap-smtp", "imap", "smtp", "pop3", GraphProvider.Personal, "exchange-eas", GraphProvider.Organization];
-    private string[] Providers = BuiltinTypes;
-    private readonly string[] _builtinLabels;
+    private readonly ComboBox _provider = AccountProviderChoices.Picker(AccountProviderChoices.BuiltIn, 0);
     private readonly TextBox _name = new(), _address = new(), _alias = new(), _tags = new(), _notes = new() { AcceptsReturn = true, MinHeight = 64 }, _order = new() { Text = "0" }, _credential = new() { PasswordChar = '●' };
     private static readonly Choice[] Colors = [new("#2563EB","蓝色"),new("#307854","绿色"),new("#A65221","棕色"),new("#8857A6","紫色"),new("#44566C","灰色"),new("#BD4152","红色")];
     private readonly ComboBox _color=new(){ItemTemplate=new FuncDataTemplate<Choice>((c,_)=>new TextBlock{Text=c?.Label})};
@@ -31,7 +28,6 @@ public sealed class AccountsView : UserControl, IDisposable
     public AccountsView(IAccountService service,Action<string,Guid>? connect=null)
     {
         _service = service;
-        _builtinLabels = _provider.ItemsSource!.Cast<string>().ToArray();
         _accounts.ItemTemplate = new FuncDataTemplate<MailAccount>((a, _) => new TextBlock { Text = a is null ? "" : $"{a.Name} · {(a.Provider == "local" ? "本地" : a.Address)}{(a.Enabled ? "" : " · 已停用")}" });
         var panel = new StackPanel { Spacing = 12, MaxWidth = 760 };
         panel.Children.Add(new TextBlock { Text = "邮箱账户", FontSize = 28, FontWeight = FontWeight.SemiBold });
@@ -78,8 +74,8 @@ public sealed class AccountsView : UserControl, IDisposable
         var accounts = await _service.List(_lifetime.Token); if (_disposed) return;
         var external = _service.ProviderTypes;
         var missing = accounts.Select(a => a.Provider).Where(p => p.Contains('/') && !external.Any(e => e.Id == p)).Distinct().ToArray();
-        Providers = [.. BuiltinTypes, .. external.Select(e => e.Id), .. missing];
-        _provider.ItemsSource = _builtinLabels.Concat(external.Select(e => e.Name)).Concat(missing.Select(id => id + "（插件已停用）")).ToArray();
+        _provider.ItemsSource = (Choice[])[.. AccountProviderChoices.BuiltIn,
+            .. external.Select(e => new Choice(e.Id, e.Name)), .. missing.Select(id => new Choice(id, id + "（插件已停用）"))];
         _provider.SelectedIndex = 0;
         _accounts.ItemsSource = accounts; _accounts.SelectedItem = accounts.FirstOrDefault(a => a.Id == selected);
     }
@@ -91,14 +87,16 @@ public sealed class AccountsView : UserControl, IDisposable
         _id = account?.Id; _provider.IsEnabled = account is null;
         _name.Text = account?.Name ?? ""; _address.Text = account?.Address ?? ""; _alias.Text = account?.Alias ?? "";
         _tags.Text = string.Join(", ", account?.Tags ?? []); var color = account?.Color ?? Colors[0].Id; _color.ItemsSource=Colors.Any(c=>c.Id.Equals(color,StringComparison.OrdinalIgnoreCase)) ? Colors : [..Colors,new Choice(color,"自定义颜色")]; _color.SelectedItem=_color.Items.OfType<Choice>().First(c=>c.Id.Equals(color,StringComparison.OrdinalIgnoreCase)); _notes.Text = account?.Notes ?? ""; _order.Text = (account?.Order ?? 0).ToString();
-        _provider.SelectedIndex = account is null ? 0 : Array.IndexOf(Providers, account.Provider);
+        _provider.SelectedItem = _provider.Items.OfType<Choice>().FirstOrDefault(c => c.Id == (account?.Provider ?? "local"));
         _enabled.IsChecked = account?.Enabled ?? true; _receive.IsChecked = account?.Capabilities.HasFlag(AccountCapabilities.Receive) ?? true; _send.IsChecked = account?.Capabilities.HasFlag(AccountCapabilities.Send) ?? true;
         _credential.Text = ""; _confirm.IsVisible = false; _confirm.IsChecked = false; _remove.Content = "移除账户…"; _remove.IsEnabled = account is not null;
         _status.Text = account?.AuthenticationState ?? "填写账户信息后保存。"; UpdateCapabilities();
     }
     private void UpdateCapabilities()
     {
-        var provider = Providers[Math.Max(0, _provider.SelectedIndex)]; var local = provider == "local";
+        if (_provider.SelectedItem is not Choice selected) return;
+        var provider = selected.Id;
+        var local = provider == "local";
         var graph = GraphProvider.Supports(provider);
         _address.IsEnabled = !local && (_id == null || !(graph || provider == "exchange-eas"));
         _credential.IsEnabled = !local && !graph;
@@ -134,7 +132,8 @@ public sealed class AccountsView : UserControl, IDisposable
     {
         if (!int.TryParse(_order.Text, out var order)) throw new InvalidDataException("排序请输入整数。");
         var capabilities = (_receive.IsChecked == true ? AccountCapabilities.Receive : 0) | (_send.IsChecked == true ? AccountCapabilities.Send : 0);
-        var saved = await _service.Save(new(_id, _name.Text ?? "", Providers[Math.Max(0, _provider.SelectedIndex)], _address.Text ?? "", _alias.Text,
+        if (_provider.SelectedItem is not Choice provider) throw new InvalidDataException("请选择邮箱类型。");
+        var saved = await _service.Save(new(_id, _name.Text ?? "", provider.Id, _address.Text ?? "", _alias.Text,
             (_tags.Text ?? "").Split([',', '，']), (_color.SelectedItem as Choice)?.Id ?? Colors[0].Id, _notes.Text ?? "", order, _enabled.IsChecked == true, capabilities), _credential.Text, _lifetime.Token);
         _credential.Text = ""; await Reload(saved.Id); if (!_disposed) _status.Text = "账户已保存。" + saved.AuthenticationState;
     }

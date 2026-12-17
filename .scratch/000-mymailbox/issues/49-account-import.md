@@ -56,3 +56,5 @@ Blocked by: 48, 11, 12
 - 本轮本地验证：在独立检查进程将 HKCU 映射到测试注册表，正常 Profiles、Preview、ImportSource 入口读取 Unicode 和二进制端口，重开后按原账户 ID 确认回执，补录凭据后经本机 TLS SMTP 实际投递一次。带在线账户的真实 Outlook Profile 留到集中验收。
 
 - 2026-12-17：未提供服务器的来源可显式选择个人微软、组织、ActiveSync 或通用协议，已识别的类型保持锁定。确认或重开后可直接进入选中账户的登录/设置。outlook-import、accounts、protocols 及独立 outlook-registry 通过，进程隔离的注册表验证两类来源、重新加载和一次本地 TLS 投递。未读取个人 Outlook 配置。
+
+- 2026-12-17：账户管理与导入向导共用类型标识和显示名称，已停用的插件仍保留身份。原有菜单顺序不变，保存时读取当前选择的类型标识，避免类型错位。accounts、outlook-import、protocols 和独立 outlook-registry 通过。
