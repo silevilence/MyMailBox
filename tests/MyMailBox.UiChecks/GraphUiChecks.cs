@@ -60,6 +60,21 @@ internal static class GraphUiChecks
             ui.Click("account-save"); ui.Status("account-status", "账户已保存");
             ui.Click("account-connect"); ui.Status("graph-status", "工作或学校账户");
             ui.Click("graph-root"); ui.Status("graph-status", "尚未连接");
+            // The isolated Windows test image contains just this synthetic, server-less account.
+            if (Environment.GetEnvironmentVariable("MYMAILBOX_UI_OUTLOOK_FIXTURE") == "1")
+            {
+                ui.Click("nav-accounts/outlook-import"); ui.Click("outlook-discover");
+                ui.Status("outlook-status", "请选择要读取的配置");
+                var profiles = ui.Find("outlook-profile").AsComboBox();
+                profiles.Expand(); profiles.Items.Single(p => p.Text == "MyMailBoxFixture").Select(); profiles.Collapse();
+                ui.Click("outlook-preview"); ui.Status("outlook-status", "已确认 0 个");
+                ui.Click("outlook-confirm"); ui.Status("outlook-status", "请选择邮箱类型");
+                ui.Select("outlook-provider", 1); ui.Click("outlook-confirm"); ui.Status("outlook-status", "已创建");
+                ui.Click("outlook-connect"); ui.Status("graph-status", "工作或学校账户");
+                ui.Click("nav-accounts/outlook-import"); ui.Click("outlook-discover"); ui.Status("outlook-status", "请选择要读取的配置");
+                ui.Click("outlook-preview"); ui.Status("outlook-status", "已确认 1 个");
+                ui.Select("outlook-source", 0); ui.Click("outlook-connect"); ui.Status("graph-status", "工作或学校账户");
+            }
             var process = Process.GetProcessById(app.ProcessId); window.Close();
             if (!process.WaitForExit(15000)) throw new Exception("Graph UI did not exit cleanly");
             File.WriteAllText(Path.Combine(output, "result.txt"), "PASS direct-login UI/no Client ID input/reopen/unsigned recovery/disconnect/provider isolation; real Graph login and cloud browser remain untested");

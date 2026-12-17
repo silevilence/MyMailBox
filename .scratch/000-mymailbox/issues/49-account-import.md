@@ -54,3 +54,5 @@ Blocked by: 48, 11, 12
 - 2026-11-19：账户预览逐字段列出来源、已读取值及需补充项，分开标注收发服务器、端口、身份、加密方式，并说明 POP3 的 SMTP 与未知提供者。outlook-import 通过缺字段、回执和重复映射。protocol-live 再次从导入账户通过 GreenMail TLS 收发并按原 ID 读取；经典 Outlook 有在线账户的实际 Profile 仍待验。
 
 - 本轮本地验证：在独立检查进程将 HKCU 映射到测试注册表，正常 Profiles、Preview、ImportSource 入口读取 Unicode 和二进制端口，重开后按原账户 ID 确认回执，补录凭据后经本机 TLS SMTP 实际投递一次。带在线账户的真实 Outlook Profile 留到集中验收。
+
+- 2026-12-17：未提供服务器的来源可显式选择个人微软、组织、ActiveSync 或通用协议，已识别的类型保持锁定。确认或重开后可直接进入选中账户的登录/设置。outlook-import、accounts、protocols 及独立 outlook-registry 通过，进程隔离的注册表验证两类来源、重新加载和一次本地 TLS 投递。未读取个人 Outlook 配置。

@@ -9,7 +9,6 @@ namespace MyMailBox.Desktop;
 
 internal sealed class OutlookAccountsView : UserControl, IDisposable
 {
-    private readonly IOutlookAccountImport _service;
     private readonly CancellationTokenSource _life = new();
     private readonly StackPanel _form = new() { Spacing = 8, MaxWidth = 800 };
     private readonly ComboBox _profiles = new(), _accounts = new(), _matches = new();
@@ -17,14 +16,27 @@ internal sealed class OutlookAccountsView : UserControl, IDisposable
     private readonly TextBlock _source = new() { TextWrapping = TextWrapping.Wrap }, _result = new() { TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _fields = new() { Spacing = 8, IsVisible = false };
     private readonly EndpointFields _incoming = new("收件"), _outgoing = new("发件");
-    private readonly Button _commit;
+    private readonly ComboBox _provider = new()
+    {
+        ItemsSource = new Choice[]
+        {
+            new(GraphProvider.Personal, "Outlook.com（个人账户）"),
+            new(GraphProvider.Organization, "Microsoft 365（工作或学校账户）"),
+            new("exchange-eas", "公司 Exchange（ActiveSync）"),
+            new("imap-smtp", "IMAP + SMTP"), new("imap", "IMAP（仅收）"),
+            new("pop3", "POP3（仅收）"), new("smtp", "SMTP（仅发）")
+        },
+        ItemTemplate = new FuncDataTemplate<Choice>((c, _) => new TextBlock { Text = c?.Label })
+    };
+    private readonly Button _commit, _connect = new() { IsVisible = false };
+    private (string Provider, Guid Id)? _last;
+    private string SelectedProvider => (_provider.SelectedItem as Choice)?.Id ?? throw new InvalidDataException("请选择邮箱类型。");
     private bool _busy;
 
-    public OutlookAccountsView(IOutlookAccountImport service)
+    public OutlookAccountsView(IOutlookAccountImport service, Action<string, Guid> connect)
     {
-        _service = service;
         _form.Children.Add(new TextBlock { Text = "导入经典 Outlook 账户", FontSize = 26 });
-        _form.Children.Add(new TextBlock { Text = "选择本机 Outlook 配置，查看可导入的邮箱设置。确认后，在“邮箱连接与收发”中重新授权。", TextWrapping = TextWrapping.Wrap });
+        _form.Children.Add(new TextBlock { Text = "选择本机 Outlook 配置，查看可导入的邮箱设置。确认后重新授权。不会读取 Outlook 的密码或登录令牌。", TextWrapping = TextWrapping.Wrap });
         Button(_form, "查找经典 Outlook 配置", "outlook-discover", async () =>
         {
             var profiles = await service.Profiles(_life.Token);
@@ -33,7 +45,7 @@ internal sealed class OutlookAccountsView : UserControl, IDisposable
             _result.Text = profiles.Count == 0 ? "未发现经典 Outlook 16 配置。新 Outlook 可在“账户管理”中重新添加。" : "请选择要读取的配置。";
         });
         Field(_form, "来源配置", _profiles, "outlook-profile");
-        _profiles.SelectionChanged += (_, _) => { _accounts.ItemsSource = null; _fields.IsVisible = false; };
+        _profiles.SelectionChanged += (_, _) => { _accounts.ItemsSource = null; _fields.IsVisible = _connect.IsVisible = false; };
         Button(_form, "查看此配置中的账户", "outlook-preview", async () =>
         {
             if (_profiles.SelectedItem is not string profile) throw new InvalidDataException("请先选择来源配置。");
@@ -46,6 +58,8 @@ internal sealed class OutlookAccountsView : UserControl, IDisposable
         Field(_form, "来源账户", _accounts, "outlook-source");
         _form.Children.Add(_source);
         _form.Children.Add(_fields);
+        Field(_fields, "邮箱类型", _provider, "outlook-provider");
+        _provider.SelectionChanged += (_, _) => ShowEndpoints();
         Field(_fields, "显示名", _name, "outlook-name");
         Field(_fields, "邮箱地址", _email, "outlook-address");
         Field(_fields, "本地标签（逗号分隔）", _tags, "outlook-tags");
@@ -54,8 +68,7 @@ internal sealed class OutlookAccountsView : UserControl, IDisposable
         _matches.ItemTemplate = new FuncDataTemplate<MailAccount>((a, _) => new TextBlock { Text = a == null ? "" : $"{a.Name} · {a.Address} · {a.Alias}" });
         Button(_fields, "查找同类型、同地址的已有账户", "outlook-find-match", async () =>
         {
-            var source = Selection();
-            var matches = await service.Matches(source.Provider, _email.Text ?? "", _life.Token);
+            var matches = await service.Matches(SelectedProvider, _email.Text ?? "", _life.Token);
             _matches.ItemsSource = matches;
             _matches.SelectedIndex = -1;
             _result.Text = matches.Count == 0 ? "没有匹配项，可以创建新账户。" : "请选择要沿用的账户。将沿用该账户的收发设置。";
@@ -65,14 +78,15 @@ internal sealed class OutlookAccountsView : UserControl, IDisposable
         {
             var source = Selection();
             var matched = (_matches.SelectedItem as MailAccount)?.Id;
-            var edit = new AccountEdit(null, _name.Text ?? "", source.Provider, _email.Text ?? "", Tags: (_tags.Text ?? "").Split([',','，'], StringSplitOptions.RemoveEmptyEntries));
+            var edit = new AccountEdit(null, _name.Text ?? "", SelectedProvider, _email.Text ?? "", Tags: (_tags.Text ?? "").Split([',','，'], StringSplitOptions.RemoveEmptyEntries));
             var settings = matched == null ? new ProtocolSettings(_incoming.Read(), _outgoing.Read()) : new();
             var profile = (string)_profiles.SelectedItem!;
             var result = await service.ImportSource(profile, source, edit, settings, matched, _life.Token);
             var entries = await service.Preview(profile, _life.Token);
             _accounts.ItemsSource = entries;
-            _result.Text = matched != null ? $"已映射到 {result.Name}，沿用原有连接配置。" : $"已创建 {result.Name}。请到“邮箱连接与收发”选择此账户并填写凭据。";
+            _result.Text = matched != null ? $"已映射到 {result.Name}，沿用原有连接配置。" : $"已创建 {result.Name}。请继续设置收发或登录。";
             _accounts.SelectedIndex = Array.FindIndex(entries.ToArray(), e => e.ImportedAccount == null);
+            OfferConnection(result.Provider, result.Id, result.Name);
         });
         _matches.SelectionChanged += (_, _) => _commit.Content = _matches.SelectedItem == null ? "确认并创建账户" : "使用选中的账户";
         _accounts.SelectionChanged += (_, _) => ShowSelection();
@@ -85,22 +99,49 @@ internal sealed class OutlookAccountsView : UserControl, IDisposable
         });
         AutomationProperties.SetAutomationId(_result, "outlook-status");
         _form.Children.Add(_result);
+        AutomationProperties.SetAutomationId(_connect, "outlook-connect");
+        _connect.Click += (_, _) => { if (_last is { } target) connect(target.Provider, target.Id); };
+        _form.Children.Add(_connect);
         Content = new ScrollViewer { Content = _form };
     }
 
     private OutlookAccountPreview Selection() => _accounts.SelectedItem as OutlookAccountPreview ?? throw new InvalidDataException("请选择来源账户。");
 
+    private void OfferConnection(string provider, Guid id, string name)
+    {
+        _last = (provider, id);
+        _connect.Content = GraphProvider.Supports(provider) ? $"登录「{name}」" : $"设置「{name}」的收发";
+        _connect.IsVisible = true;
+    }
+
+    private void ShowEndpoints()
+    {
+        _matches.ItemsSource = null;
+        if (_accounts.SelectedItem is not OutlookAccountPreview a) return;
+        var provider = (_provider.SelectedItem as Choice)?.Id;
+        _incoming.Fill(a.Incoming, provider is "imap" or "imap-smtp" or "pop3");
+        _outgoing.Fill(a.Outgoing, provider is "smtp" or "imap-smtp");
+    }
+
     private void ShowSelection()
     {
+        _connect.IsVisible = false;
         _matches.ItemsSource = null;
         if (_accounts.SelectedItem is not OutlookAccountPreview a) { _fields.IsVisible = false; _source.Text = ""; return; }
         _source.Text = MyMailBox.Mail.OutlookAccountImport.DescribeFields(a);
-        if (a.ImportedAccount != null) { _fields.IsVisible = false; _source.Text += " 已确认此项。可继续选择其他来源账户。"; return; }
+        if (a.ImportedAccount is { } id)
+        {
+            _fields.IsVisible = false;
+            _source.Text += " 已确认此项。可继续选择其他来源账户。";
+            OfferConnection(a.ImportedProvider ?? a.Provider, id, a.Name);
+            return;
+        }
         if (a.SourceChanged) _source.Text += " 来源配置已变化，请重新核对字段并确认映射。";
-        _fields.IsVisible = a.Provider != "";
-        if (!_fields.IsVisible) return;
+        _fields.IsVisible = true;
+        _provider.SelectedItem = _provider.Items.OfType<Choice>().FirstOrDefault(c => c.Id == a.Provider);
+        _provider.IsEnabled = a.Provider == "";
         _name.Text = a.Name; _email.Text = a.Address; _tags.Text = "";
-        _incoming.Fill(a.Incoming, a.Provider != "smtp"); _outgoing.Fill(a.Outgoing, a.Provider is "smtp" or "imap-smtp");
+        ShowEndpoints();
     }
 
     private Button Button(StackPanel panel, string label, string id, Func<Task> action)

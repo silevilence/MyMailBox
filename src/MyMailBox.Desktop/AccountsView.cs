@@ -48,7 +48,7 @@ public sealed class AccountsView : UserControl, IDisposable
         panel.Children.Add(new TextBlock { Text = "收信和发信密码可在收发设置中分别保存。", TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(Action("保存账户", "account-save", Save));
         panel.Children.Add(_connect);AutomationProperties.SetAutomationId(_connect,"account-connect");
-        _connect.Click+=(_,_)=>{if(_accounts.SelectedItem is MailAccount a)connect?.Invoke("accounts/"+(a.Provider switch{GraphProvider.Personal or GraphProvider.Organization=>"graph","exchange-eas"=>"exchange",_=>"protocols"}),a.Id);};
+        _connect.Click+=(_,_)=>{if(_accounts.SelectedItem is MailAccount a)connect?.Invoke(a.Provider, a.Id);};
         _remove = Action("移除账户…", "account-remove", Remove); _remove.IsEnabled = false;
         panel.Children.Add(_remove); panel.Children.Add(_confirm); panel.Children.Add(_status);
         AutomationProperties.SetAutomationId(_confirm, "account-remove-confirm"); AutomationProperties.SetAutomationId(_status, "account-status");

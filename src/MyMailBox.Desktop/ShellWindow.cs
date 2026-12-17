@@ -151,6 +151,13 @@ public sealed partial class ShellWindow : Window
 
     private string? _searchSubject;
     private Guid? _connectionAccount;
+    private void ConnectAccount(string provider, Guid account)
+    {
+        _connectionAccount = account;
+        var page = GraphProvider.Supports(provider) ? "graph" : provider == "exchange-eas" ? "exchange" : "protocols";
+        try { Show("accounts/" + page); }
+        finally { _connectionAccount = null; }
+    }
     private MailDraft? _openingDraft;
     private ReplyIntent? _reply;
     private void Respond(ReplyIntent intent)
@@ -250,7 +257,7 @@ public sealed partial class ShellWindow : Window
         }
         if (page.OutlookAccounts is { } outlookAccounts)
         {
-            var view = new OutlookAccountsView(outlookAccounts); _hostView = view; _body.Content = view; return;
+            var view = new OutlookAccountsView(outlookAccounts, ConnectAccount); _hostView = view; _body.Content = view; return;
         }
         if (page.LocalMailboxes is { } local)
         {
@@ -266,7 +273,7 @@ public sealed partial class ShellWindow : Window
         }
         if (page.Accounts is { } accounts)
         {
-            var view = new AccountsView(accounts,(target,account)=>{_connectionAccount=account;try{Show(target);}finally{_connectionAccount=null;}}); _hostView = view; _body.Content = view; return;
+            var view = new AccountsView(accounts, ConnectAccount); _hostView = view; _body.Content = view; return;
         }
         if (page.Reader is { } reader)
         {

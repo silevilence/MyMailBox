@@ -33,6 +33,11 @@ internal static class OutlookRegistryChecks
                 row.SetValue("IMAP Server", "127.0.0.1"); row.SetValue("IMAP User", "fixture"); row.SetValue("IMAP Port", 3993);
                 row.SetValue("SMTP Server", "127.0.0.1"); row.SetValue("SMTP User", "fixture"); row.SetValue("SMTP Port", BitConverter.GetBytes(smtp.Port));
             }
+            using (var row = fixture.CreateSubKey(@"Software\Microsoft\Office\16.0\Outlook\Profiles\本地样本\9375CFF0413111d3B88A00104B2A6676\00000002"))
+            {
+                row.SetValue("Account Name", "样本组织账户");
+                row.SetValue("Email", "organization@example.invalid");
+            }
             // HKEY_CURRENT_USER is a sign-extended predefined Win32 handle.
             var hkcu = (nint)unchecked((int)0x80000001);
             var result = RegOverridePredefKey(hkcu, fixture.Handle.DangerousGetHandle());
@@ -41,13 +46,18 @@ internal static class OutlookRegistryChecks
             {
                 var profiles = await importer.Profiles(default);
                 MailChecks.Check(profiles.SequenceEqual(["本地样本"]), "Fixture hive not isolated");
-                var entry = (await importer.Preview(profiles.Single(), default)).Single();
+                var entries = await importer.Preview(profiles.Single(), default);
+                var work = entries.Single(e => e.Provider == "");
+                var cloud = await importer.ImportSource(profiles.Single(), work, new(null, work.Name, "microsoft-365", work.Address), new(), null, default);
+                var entry = entries.Single(e => e.Provider == "imap-smtp");
                 MailChecks.Check(entry.Outgoing!.Port == smtp.Port && entry.Incoming!.User == "fixture", "Registry field decoding failed");
                 settings = new(new(entry.Incoming!.Host, entry.Incoming.Port!.Value, entry.Incoming.User),
                     new(entry.Outgoing.Host, entry.Outgoing.Port!.Value, entry.Outgoing.User, CertificateSha256:smtp.Pin));
                 imported = await importer.ImportSource(profiles.Single(),entry,new(null,entry.Name,entry.Provider,entry.Address),settings,null,default);
                 var reopened = new OutlookAccountImport(new AccountService(new SqliteMailStore(path)));
-                MailChecks.Check((await reopened.Preview(profiles.Single(),default)).Single().ImportedAccount == imported.Id, "Lost registry import receipt");
+                var after = await reopened.Preview(profiles.Single(), default);
+                MailChecks.Check(after.Single(e => e.Provider == "imap-smtp").ImportedAccount == imported.Id, "Lost registry import receipt");
+                MailChecks.Check(after.Single(e => e.ImportedProvider == "microsoft-365").ImportedAccount == cloud.Id, "Lost cloud route after restart");
             }
             finally
             {

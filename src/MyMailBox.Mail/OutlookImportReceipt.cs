@@ -21,7 +21,7 @@ public sealed partial class AccountService
     {
         using var db = _store.Open();
         using var lookup = db.CreateCommand();
-        lookup.CommandText = "SELECT i.fingerprint,a.id FROM outlook_imported i JOIN accounts a ON a.id=i.account AND a.removed=0 WHERE i.source=$source";
+        lookup.CommandText = "SELECT i.fingerprint,a.id,a.provider FROM outlook_imported i JOIN accounts a ON a.id=i.account AND a.removed=0 WHERE i.source=$source";
         var source = lookup.Parameters.Add("$source", SqliteType.Text);
         return entries.Select(row =>
         {
@@ -30,7 +30,7 @@ public sealed partial class AccountService
             source.Value = receipt.Source;
             using var read = lookup.ExecuteReader();
             if (!read.Read()) return row;
-            return read.GetString(0) == receipt.Fingerprint ? row with { ImportedAccount = Guid.Parse(read.GetString(1)) } : row with { SourceChanged = true };
+            return read.GetString(0) == receipt.Fingerprint ? row with { ImportedAccount = Guid.Parse(read.GetString(1)), ImportedProvider = read.GetString(2) } : row with { SourceChanged = true };
         }).ToArray();
     }
 

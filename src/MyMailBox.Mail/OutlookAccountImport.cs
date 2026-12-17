@@ -96,7 +96,7 @@ public sealed class OutlookAccountImport(AccountService accounts, Func<string,Ca
         var lines = new List<string> { "来源：" + account.Source };
         if (read.Count > 0) lines.Add("已读取：" + string.Join("、", read));
         if (missing.Count > 0) lines.Add("需补充或确认：" + string.Join("、", missing));
-        if (account.Provider == "") lines.Add("未提供支持的 Internet 协议配置，请在对应提供者页面添加。");
+        if (account.Provider == "") lines.Add("来源未提供可识别的服务器配置。请选择邮箱类型，保存后重新授权。不会导入密码或令牌。");
         if (account.Provider == "pop3" && account.Outgoing != null) lines.Add("此 POP3 账户只接收邮件，读取到的 SMTP 配置可用于单独添加发件账户。");
         return string.Join(Environment.NewLine, lines);
     }
@@ -110,7 +110,7 @@ public sealed class OutlookAccountImport(AccountService accounts, Func<string,Ca
         var current = (await readProfile(profile, token)).SingleOrDefault(row => row.Source == source.Source);
         if (current == null || OutlookReceipt.From(current) != receipt)
             throw new InvalidDataException("来源账户已变化。请重新读取 Profile 并确认映射。");
-        if (edit.Provider != current.Provider) throw new InvalidDataException("来源账户类型已变化，请重新确认。");
+        if (current.Provider != "" && edit.Provider != current.Provider) throw new InvalidDataException("来源账户类型已变化，请重新确认。");
         return await Import(edit, settings, mapTo, token, receipt);
     }
 
@@ -119,12 +119,16 @@ public sealed class OutlookAccountImport(AccountService accounts, Func<string,Ca
 
     private async Task<MailAccount> Import(AccountEdit edit, ProtocolSettings settings, Guid? mapTo, CancellationToken token, OutlookReceipt? receipt)
     {
-        if (edit.Id != null || edit.Provider is not ("imap" or "imap-smtp" or "pop3" or "smtp"))
-            throw new InvalidDataException("请选择支持的 Internet 邮箱类型。");
+        var separateSetup = GraphProvider.Supports(edit.Provider) || edit.Provider == "exchange-eas";
+        if (edit.Id != null || !separateSetup && edit.Provider is not ("imap" or "imap-smtp" or "pop3" or "smtp"))
+            throw new InvalidDataException("请选择支持的邮箱类型。");
+        if (separateSetup && settings != new ProtocolSettings())
+            throw new InvalidDataException("微软和 Exchange 账户需要单独授权，不能沿用其他协议的服务器设置。");
         if (mapTo is { } mapped && receipt != null) return accounts.MapImported(edit, mapped, receipt, token);
         if (mapTo is { } id)
             return (await Matches(edit.Provider, edit.Address, token)).SingleOrDefault(m => m.Id == id)
                 ?? throw new InvalidDataException("映射的账户或邮箱身份已变化，请重新核对。");
+        if (separateSetup) return await accounts.CreateImported(edit, null, token, receipt);
         if ((edit.Provider != "smtp") != (settings.Incoming != null) || (edit.Provider is "smtp" or "imap-smtp") != (settings.Outgoing != null))
             throw new InvalidDataException("请补全所选协议的服务器设置。");
         if (settings.Incoming != null) ProtocolMailService.Validate(settings.Incoming);

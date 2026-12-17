@@ -58,6 +58,30 @@ internal static class OutlookImportChecks
         await migration.ImportSource("fixture", changed, nextEdit, new(), results[0].Id, default);
         MailChecks.Check((await Open().Preview("fixture", default)).All(x => x.ImportedAccount != null) && await protocols.Settings(results[0].Id) == newSettings,
             "Reconfirmed mapping replaced the target settings");
+        var identityOnly = OutlookAccountImport.ReadSection("fixture / cloud", field => field switch
+        {
+            "Account Name" => "工作邮箱",
+            "Email" => "staff@example.invalid",
+            _ => null
+        })!;
+        MailChecks.Check(identityOnly.Provider == "" && OutlookAccountImport.DescribeFields(identityOnly).Contains("选择"),
+            "Identity without servers should require an explicit provider");
+        rows = [identityOnly];
+        var cloudEdit = new AccountEdit(null, identityOnly.Name, "microsoft-365", identityOnly.Address, Tags: ["部门"]);
+        await PluginChecks.Reject(() => migration.ImportSource("fixture", identityOnly, cloudEdit, settings, null, default), "服务器");
+        var cloud = await migration.ImportSource("fixture", identityOnly, cloudEdit, new(), null, default);
+        MailChecks.Check(!cloud.Capabilities.HasFlag(AccountCapabilities.Send) && cloud.Tags.Single() == "部门" &&
+            cloud.CredentialReference == null && (await Open().Preview("fixture", default)).Single().ImportedAccount == cloud.Id,
+            "Missing cloud account, unexpected write access or lost receipt");
+        await PluginChecks.Reject(() => migration.ImportSource("fixture", identityOnly, cloudEdit with { Provider = "outlook-com" }, new(), null, default), "已确认");
+        var other = identityOnly with { Source = "fixture / other" };
+        rows = [other];
+        var mappedWork = await migration.ImportSource("fixture", other, cloudEdit, new(), cloud.Id, default);
+        MailChecks.Check(mappedWork.Id == cloud.Id, "Duplicate organization mapping created an account");
+        rows = [other with { Source = "fixture / eas" }];
+        var eas = await migration.ImportSource("fixture", rows.Single(), cloudEdit with { Provider = "exchange-eas" }, new(), null, default);
+        MailChecks.Check(eas.Provider == "exchange-eas" && eas.CredentialReference == null &&
+            !eas.Capabilities.HasFlag(AccountCapabilities.Send), "Exchange import bypassed per-account setup");
         using var db = store.Open(); using var cmd = db.CreateCommand(); cmd.CommandText = "SELECT COUNT(*) FROM credentials";
         MailChecks.Check(Convert.ToInt32(cmd.ExecuteScalar()) == 0, "Import moved credentials");
         Console.WriteLine("PASS Outlook configuration fixture: whitelisted fields, source preview, atomic save, reauthorization, cancellation and stable duplicate mapping");
