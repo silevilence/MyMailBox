@@ -91,7 +91,10 @@ internal sealed partial class ReceiveRulesView : UserControl, IDisposable
     private static string ActionName(RuleActionKind k) => k switch { RuleActionKind.Read => "标为已读", RuleActionKind.Unread => "标为未读", RuleActionKind.Star => "加星标", RuleActionKind.Unstar => "取消星标", RuleActionKind.Label => "添加标签", RuleActionKind.AutoReply => "自动回复", RuleActionKind.AutoForward => "转发可读正文", RuleActionKind.Copy => "复制邮件", _ => "移动邮件" };
     private void FilterTargets()
     {
-        _destination.ItemsSource = _dashboard?.Scopes.Where(s => s.Folder.HasValue && s.Account == (_scope.SelectedItem as SearchScope)?.Account).ToArray();
+        var origin = _scope.SelectedItem as SearchScope;
+        if (_draft.LastOrDefault(a => a.Kind == RuleActionKind.Move)?.Destination is { } moved)
+            origin = _dashboard?.Scopes.FirstOrDefault(s => s.Folder == moved && s.Account == origin?.Account);
+        _destination.ItemsSource = _dashboard?.Scopes.Where(s => s.Accepts(origin)).ToArray();
     }
     private void AddAction()
     {
@@ -103,6 +106,7 @@ internal sealed partial class ReceiveRulesView : UserControl, IDisposable
     }
     private void ShowActions()
     {
+        FilterTargets();
         _actions.ItemsSource = _draft.ToArray();
         _confirmMail.IsVisible = _draft.Any(a => a.Kind is RuleActionKind.AutoReply or RuleActionKind.AutoForward);
         _confirmMail.IsChecked = false;

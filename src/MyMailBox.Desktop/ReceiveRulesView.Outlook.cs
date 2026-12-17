@@ -63,7 +63,7 @@ internal sealed partial class ReceiveRulesView
         _outlookScope.SelectionChanged += (_,_) =>
         {
             var scope = _outlookScope.SelectedItem as SearchScope;
-            _outlookTarget.ItemsSource = _dashboard?.Scopes.Where(s => s.Folder != null && s.Account == scope?.Account && s.Folder != scope?.Folder).ToArray();
+            _outlookTarget.ItemsSource = _dashboard?.Scopes.Where(s => s.Accepts(scope)).ToArray();
             _outlookTarget.SelectedIndex = -1; Describe();
         };
         choices.SelectionChanged += (_,_) => Describe();

@@ -22,12 +22,35 @@ public sealed partial class MailSearchService
     {
         using var db = _store.Open(); using var cmd = db.CreateCommand();
         cmd.CommandText = """
-            SELECT a.id,NULL,a.name FROM accounts a WHERE a.enabled AND NOT a.removed
-            UNION ALL SELECT a.id,f.id,a.name || ' · ' || f.path FROM folders f JOIN accounts a ON a.id=f.account_id WHERE a.enabled AND NOT a.removed
+            SELECT a.id,s.settings FROM accounts a JOIN protocol_settings s ON s.account_id=a.id
+            WHERE a.enabled AND NOT a.removed AND a.provider IN ('imap','imap-smtp')
+            """;
+        var imapSources = new Dictionary<Guid, string>();
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+                if (System.Text.Json.JsonSerializer.Deserialize<ProtocolSettings>(r.GetString(1))?.Incoming is { } endpoint)
+                    imapSources[Guid.Parse(r.GetString(0))] = ImapCache.SourceFor(endpoint);
+        cmd.CommandText = """
+            SELECT a.id,NULL,a.name,a.provider,a.capabilities,NULL FROM accounts a WHERE a.enabled AND NOT a.removed
+            UNION ALL SELECT a.id,f.id,a.name || ' · ' || f.path,a.provider,a.capabilities,i.source
+                FROM folders f JOIN accounts a ON a.id=f.account_id LEFT JOIN imap_folders i ON i.id=f.id AND i.account=a.id
+                WHERE a.enabled AND NOT a.removed
             ORDER BY 3
             """;
         var scopes = new List<SearchScope> { new(null, null, "全部可用账户") };
-        using (var r = cmd.ExecuteReader()) while (r.Read()) scopes.Add(new(Guid.Parse(r.GetString(0)), r.IsDBNull(1) ? null : Guid.Parse(r.GetString(1)), r.GetString(2)));
+        using (var r = cmd.ExecuteReader()) while (r.Read())
+        {
+            var account = Guid.Parse(r.GetString(0));
+            Guid? folder = r.IsDBNull(1) ? null : Guid.Parse(r.GetString(1));
+            var provider = r.GetString(3);
+            bool canOrganize = ProtocolMailService.CanOrganize(provider, (AccountCapabilities)r.GetInt32(4));
+            if (folder.HasValue && provider is "imap" or "imap-smtp")
+                canOrganize &= !r.IsDBNull(5) && imapSources.GetValueOrDefault(account) == r.GetString(5);
+            scopes.Add(new(account, folder, r.GetString(2))
+            {
+                CanOrganize = canOrganize, IsLocalMailbox = provider == "local", CanMoveToLocal = canOrganize && provider != "pop3"
+            });
+        }
         cmd.CommandText = "SELECT id,name,expression,sort,account,folder,version FROM saved_search ORDER BY name,id";
         var searches = new List<SavedSearch>();
         using (var r = cmd.ExecuteReader()) while (r.Read())

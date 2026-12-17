@@ -37,7 +37,10 @@ internal sealed partial class AutomationView
                 TaskActionKind.AutoForward => "固定转发邮箱地址", _ => "分类、通知文字或导出路径" };
             Avalonia.Automation.AutomationProperties.SetName(_argument,argumentLabel.Text);
         }
-        _actionKind.SelectionChanged += (_,_) => LabelArgument();LabelArgument();
+        _actionKind.SelectionChanged += (_,_) => { LabelArgument(); FilterActionFolders(); };
+        _target.SelectionChanged += (_,_) => FilterActionFolders();
+        _useTarget.IsCheckedChanged += (_,_) => FilterActionFolders();
+        LabelArgument();
         Button(p,"选择导出目录","auto-action-directory",async()=>
         {
             var top=TopLevel.GetTopLevel(this);if(top is null)return;
@@ -72,9 +75,18 @@ internal sealed partial class AutomationView
         _stepList.ItemsSource = _actions.Select((a, i) => $"{i+1}. {ActionName(a.Kind)} {Argument(a)}").ToArray();
         _confirmAction.IsChecked = false;
     }
+    private void FilterActionFolders()
+    {
+        var source = _useTarget.IsChecked == true ? _target.SelectedItem as SearchScope : null;
+        bool move = _actionKind.SelectedItem is TaskActionKind.Move;
+        var previous = (_actionFolder.SelectedItem as SearchScope)?.Folder;
+        var choices = _library?.Scopes.Where(s => s.Accepts(source, allowCrossAccount: true, move: move)).ToArray();
+        _actionFolder.ItemsSource = choices;
+        _actionFolder.SelectedItem = choices?.FirstOrDefault(s => s.Folder == previous);
+    }
     private void LoadSteps(AutomationPlan? p)
     {
-        _actionFolder.ItemsSource=_library?.Scopes.Where(s=>s.Folder.HasValue).ToArray();_actions.Clear();_actions.AddRange(p?.Actions??[]);
+        FilterActionFolders();_actions.Clear();_actions.AddRange(p?.Actions??[]);
         ShowSteps();_actionApproval=p?.Approval;_confirmAction.IsChecked=_actionApproval is not null;
     }
 }

@@ -42,6 +42,7 @@ public sealed partial class MailAutomationService
         var accounts=await new AccountService(_store).List(token);var account=accounts.FirstOrDefault(a=>a.Enabled&&a.Id==source);
         if(account is null || !ProtocolMailService.CanOrganize(account.Provider, account.Capabilities))throw new InvalidDataException("此账户未提供任务动作能力。");
         var scopes=(await Library(token)).Scopes;
+        var origin = scopes.FirstOrDefault(s => s.Account == source && s.Folder == p.Target.Folder);
         for(int i=0;i<p.Actions.Length;i++)
         {
             var a=p.Actions[i];
@@ -50,10 +51,10 @@ public sealed partial class MailAutomationService
             if (a.Kind is TaskActionKind.Copy or TaskActionKind.Move)
             {
                 var dest=scopes.SingleOrDefault(s=>s.Folder.HasValue&&s.Folder==a.Destination);
-                if(dest is null||dest.Folder==p.Target.Folder||dest.Account!=source && !accounts.Any(x=>x.Id==dest.Account&&x.Enabled&&x.Provider=="local"))
-                    throw new InvalidDataException("请选择同账户其他目录或可验证的本地目标。");
-                if (a.Kind == TaskActionKind.Move && account.Provider == "pop3" && dest.Account != source)
-                    throw new InvalidDataException("POP3 下载副本只能复制到其他本地邮箱。");
+                if (dest?.Accepts(origin, allowCrossAccount: true, move: a.Kind == TaskActionKind.Move) != true)
+                    throw new InvalidDataException(a.Kind == TaskActionKind.Move && account.Provider == "pop3" && dest?.Account != source
+                        ? "POP3 下载副本只能复制到其他本地邮箱。"
+                        : "请选择同账户其他目录或可验证的本地目标。");
             }
             if(a.Kind is TaskActionKind.SaveAttachments or TaskActionKind.ExportEml)
             {

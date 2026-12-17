@@ -46,7 +46,35 @@ internal static partial class AutomationChecks
         MailChecks.Check(run.Done==1&&(await f.Store.List(source,0,5)).Items.Count==0,"Explicitly approved permanent deletion failed");
         await MoveActions();
         await RevokeDuringRun();
+        await CheckDestinations();
         Console.WriteLine("PASS ordered copy/marks/labels/EML/attachments/notification, impact-bound delete approval, trash vs permanent, stop/continue/bounded retry and step recovery");
+    }
+
+    private static async Task CheckDestinations()
+    {
+        var f = Fixture();
+        var accounts = new AccountService(f.Store);
+        var imap = await accounts.Save(new(null, "收发账户", "imap-smtp", "sender@example.invalid"));
+        var pop = await accounts.Save(new(null, "下载账户", "pop3", "reader@example.invalid"));
+        var sent = Guid.NewGuid();
+        using var db = f.Store.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "INSERT INTO folders VALUES($sent,$a,'本地发送副本','本地发送副本','local-sent-copy',NULL)";
+        cmd.Parameters.AddWithValue("$a", imap.Id.ToString());
+        cmd.Parameters.AddWithValue("$sent", sent.ToString());
+        cmd.ExecuteNonQuery();
+        var plan = new AutomationPlan(Guid.NewGuid(), 0, "检查目录", new(imap.Id, null, "", "count>=0", 0, 0), true)
+        {
+            Target = new(imap.Id, null, false, "", null, null, 0, 0, false, "", SearchOrder.Oldest, 10, 0, null),
+            Actions = [new(TaskActionKind.Copy, sent)]
+        };
+        await PluginChecks.Reject(() => f.Auto.Save(plan), "其他目录");
+        var rules = new ReceiveRuleService(f.Store, f.Search, f.Protocols);
+        await PluginChecks.Reject(() => rules.Save(new(Guid.NewGuid(), 0, "错误目录", imap.Id, null, "subject:test", "",
+            [new(RuleActionKind.Move, Destination: sent)], 1, true, false, false)), "其他目录");
+        var fromPop = plan with { Target = plan.Target! with { Account = pop.Id }, Actions = [new(TaskActionKind.Copy, SqliteMailStore.Inbox)] };
+        await f.Auto.PreviewActions(fromPop);
+        await PluginChecks.Reject(() => f.Auto.PreviewActions(fromPop with { Actions = [new(TaskActionKind.Move, SqliteMailStore.Inbox)] }), "POP3");
     }
 
     private static async Task RevokeDuringRun()
@@ -136,6 +164,8 @@ internal static partial class AutomationChecks
         MailChecks.Check(run.Done == 1 && (await f.Store.List(dest, 0, 5)).Items.Single().Id == id &&
             (await f.Protocols.Messages(account, dest, 0, 5)).Items.Single().Labels.Contains("已核对"), "Task move did not keep identity and labels: " + run.Detail);
 
+        var entireAccount = plan with { Target = plan.Target! with { Folder = null } };
+        MailChecks.Check((await f.Auto.PreviewActions(entireAccount)).Selected == 0, "Preview counted mail already in the move destination");
         plan = plan with { When = plan.When with { Folder = dest }, Target = plan.Target! with { Folder = dest }, Actions = [new(move, cross)] };
         preview = await f.Auto.PreviewActions(plan);
         plan = await f.Auto.Save(plan with { Approval = preview.Approval });

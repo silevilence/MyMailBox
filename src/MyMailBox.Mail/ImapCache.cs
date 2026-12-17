@@ -8,7 +8,8 @@ namespace MyMailBox.Mail;
 
 internal sealed partial class ImapCache(SqliteMailStore store, Guid account, MailEndpoint endpoint)
 {
-    private readonly string _source = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+    private readonly string _source = SourceFor(endpoint);
+    internal static string SourceFor(MailEndpoint endpoint) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         $"{endpoint.Host.ToLowerInvariant()}:{endpoint.Port}/{endpoint.User}")));
 
     internal sealed record Folder(Guid Id, uint Validity, uint Watermark, int Coverage);

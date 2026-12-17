@@ -1,6 +1,15 @@
 namespace MyMailBox.Contracts;
 
-public sealed record SearchScope(Guid? Account, Guid? Folder, string Name);
+public sealed record SearchScope(Guid? Account, Guid? Folder, string Name)
+{
+    public bool CanOrganize { get; init; }
+    public bool IsLocalMailbox { get; init; }
+    public bool CanMoveToLocal { get; init; }
+
+    public bool Accepts(SearchScope? source, bool allowCrossAccount = false, bool move = false) =>
+        source?.CanOrganize == true && CanOrganize && Folder.HasValue && Folder != source.Folder &&
+        (Account == source.Account || allowCrossAccount && IsLocalMailbox && (!move || source.CanMoveToLocal));
+}
 public sealed record SavedSearch(Guid Id, string Name, string Expression, SearchOrder Order, Guid? Account, Guid? Folder)
 {
     public ConditionTree Condition()

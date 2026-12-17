@@ -80,7 +80,17 @@ public sealed partial class MailSearchService
             string folder = t.Folder.HasValue ? "folderid=$f" : "1";
             scoped = PreviewDocuments + $", scoped AS (SELECT * FROM docs WHERE {account} AND {folder})";
         }
-        c.CommandText=scoped+" SELECT coalesce(sum(size),0) FROM scoped";long scopeBytes=(long)c.ExecuteScalar()!;
+        var destinations = plan.Actions.Where(a => a.Kind is TaskActionKind.Move or TaskActionKind.Copy)
+            .Select(a => a.Destination).ToHashSet();
+        if (destinations.Count > 0)
+        {
+            var excluded = library.Scopes.Where(s => s.Account == t.Account && s.Folder.HasValue &&
+                (!s.CanOrganize || destinations.Contains(s.Folder))).Select(s => s.Folder);
+            c.Parameters.AddWithValue("$excluded", JsonSerializer.Serialize(excluded));
+            scoped += ", eligible AS (SELECT * FROM scoped WHERE folderid NOT IN (SELECT value FROM json_each($excluded)))";
+        }
+        var eligible = destinations.Count > 0 ? "eligible" : "scoped";
+        c.CommandText=scoped+$" SELECT coalesce(sum(size),0) FROM {eligible}";long scopeBytes=(long)c.ExecuteScalar()!;
         var targets=new List<TargetMail>();long selected=0;
         if(!t.LowWaterBytes.HasValue||scopeBytes>t.LowWaterBytes)
         {
@@ -88,8 +98,8 @@ public sealed partial class MailSearchService
             c.Parameters.AddWithValue("$age",t.AgeDays);c.Parameters.AddWithValue("$cut",at.AddDays(-t.AgeDays).ToUnixTimeMilliseconds());
             c.Parameters.AddWithValue("$fixed",t.Fixed is null?DBNull.Value:JsonSerializer.Serialize(t.Fixed));c.Parameters.AddWithValue("$only",(object?)only??DBNull.Value);
             // Keep the docs alias for correlated extension predicates compiled against a stable hit ID.
-            c.CommandText=scoped+"""
-                , ranked AS (SELECT scoped.*,row_number() OVER(ORDER BY sent DESC,id) AS recent FROM scoped)
+            c.CommandText=scoped+$"""
+                , ranked AS (SELECT *,row_number() OVER(ORDER BY sent DESC,id) AS recent FROM {eligible})
                  SELECT docs.id,accountid,folderid,subject,sent,size,validity,uid,m.sha256,read,star,tag FROM ranked docs
                  LEFT JOIN (SELECT id AS mid,sha256 FROM messages) m ON m.mid=localid
                  WHERE recent>$keep AND (NOT $star OR NOT star) AND ($label='' OR NOT EXISTS(SELECT 1 FROM json_each(tag) WHERE value=$label))

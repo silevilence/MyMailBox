@@ -50,3 +50,5 @@ Blocked by: 75, 58, 42
 - 2026-12-17：补齐任务直接移动到指定目录。移动放在最后，要求预览确认，来源或批准变更时跳过或暂停。同账户走已有移动，跨邮箱复用已验证传输和操作 ID。task-actions、task-archive、task-history、task-events、automatic-mail、settings-templates 通过。本机 GreenMail 的 task-archive-live 同时验证了指定 IMAP 文件夹移动和跨邮箱归档失败恢复。
 
 - 2026-12-17：审核复查后，任务长步骤、实际移动或删除、跨邮箱最终清理前重新读取启用和批准状态。task-actions 在通知期间停用任务及在目标写入后撤销批准，均保留来源并暂停，已落盘目标也得到保留。task-history、task-archive、transfer-recovery、mail-actions 均通过。
+
+- 2026-12-17：移动和复制按实际来源过滤目标目录，任务、规则和 Outlook 导入共享判断。仅允许当前 IMAP 映射，排除本地已发送副本、原目录和不可用的跨账户目标。整账户匹配也会跳过目标中已有邮件。task-actions、task-targets、task-conditions、task-history、cloud-rules、settings-templates、automatic-mail、receive-rules、outlook-rules 通过。
