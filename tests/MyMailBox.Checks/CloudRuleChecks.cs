@@ -23,6 +23,8 @@ internal static partial class GraphChecks
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/inbox"))
                 return Json("""{"id":"F","displayName":"收件箱","childFolderCount":0}""");
+            if (request.RequestUri.AbsolutePath.EndsWith("/other/messages/delta"))
+                return Json("""{"value":[],"@odata.deltaLink":"https://graph.microsoft.com/v1.0/me/mailFolders/other/messages/delta?next"}""");
             if (request.RequestUri.AbsolutePath.EndsWith("/delta"))
             {
                 var id = ++pages == 1 ? "old" : "new";
@@ -32,10 +34,13 @@ internal static partial class GraphChecks
             if (++downloads == 1) throw new HttpRequestException();
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(MailChecks.Sample("消息")) };
         };
-        await receiver.Receive(account, 20, default);
+        var inbox = new GraphFolder("F", "收件箱", 0);
+        await graph.Sync(account.Id, inbox, default);
         Check((await rules.Dashboard()).Runs.Count == 0 && downloads == 0, "First page was treated as live mail");
-        await Reject(() => receiver.Receive(account, 20, default), "网络");
+        await Reject(() => graph.Sync(account.Id, inbox, default), "网络");
         Check((await rules.Dashboard()).Runs.Single().State == "waiting" && await rules.Process() == 0, "Missing body should wait");
+        await graph.Sync(account.Id, new("other", "其他目录", 0), default);
+        Check((await rules.Dashboard()).Runs.Single().State == "waiting" && downloads == 1, "Unrelated folder consumed pending inbox work");
         await new GraphReceiveProvider(store, graph).Receive(account, 20, default);
         Check(await rules.Process() == 1 && (await rules.Dashboard()).Runs.Single().State == "applied", "Rule did not resume");
         var folder = (await store.Folders()).Single(f => f.AccountId == account.Id);

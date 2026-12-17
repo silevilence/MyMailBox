@@ -82,7 +82,10 @@ public sealed partial class GraphMailService
         }
         throw new InvalidOperationException("Unreachable Graph retry state.");
     }
-    public Task<Guid> Download(Guid account, string message, CancellationToken cancellation = default) => Run(account, async () =>
+    public Task<Guid> Download(Guid account, string message, CancellationToken cancellation = default) =>
+        Run(account, () => DownloadOriginal(account, message, cancellation), cancellation);
+
+    private async Task<Guid> DownloadOriginal(Guid account, string message, CancellationToken cancellation)
     {
         await Account(account, cancellation); var config = Configuration(account);
         if (config.Home is null) throw new InvalidDataException("尚未连接微软账户，请先登录授权。");
@@ -110,5 +113,5 @@ public sealed partial class GraphMailService
             """;
         command.Parameters.AddWithValue("$id", id.ToString());
         cancellation.ThrowIfCancellationRequested(); command.ExecuteNonQuery(); cancellation.ThrowIfCancellationRequested(); tx.Commit(); return id;
-    }, cancellation);
+    }
 }

@@ -7,24 +7,8 @@ public sealed class GraphReceiveProvider(SqliteMailStore store, GraphMailService
 {
     public bool Supports(MailAccount account) => GraphProvider.Supports(account.Provider);
 
-    public async Task Receive(MailAccount account, int range, CancellationToken token)
-    {
-        var folder = await graph.ResolveInbox(account.Id, token);
-        await graph.SyncPages(account.Id, folder, range, token);
-        if (graph.CurrentHome(account.Id) is not { } home) return;
-        await new CloudInbox(account.Id, home).DownloadWaiting(store, range, async (remote, t) =>
-        {
-            using var db = store.Open();
-            using var cmd = db.CreateCommand();
-            cmd.CommandText = "SELECT 1 FROM graph_items WHERE account=$a AND home=$h AND folder=$f AND id=$id";
-            cmd.Parameters.AddWithValue("$a", account.Id.ToString());
-            cmd.Parameters.AddWithValue("$h", home);
-            cmd.Parameters.AddWithValue("$f", folder.Id);
-            cmd.Parameters.AddWithValue("$id", remote);
-            if (cmd.ExecuteScalar() == null) return null;
-            return await graph.Download(account.Id, remote, t);
-        }, token);
-    }
+    public Task Receive(MailAccount account, int range, CancellationToken token) =>
+        graph.SyncPages(account.Id, null, range, token);
 
     // The same ordering key identifies a message across pages, restarts and account display-name changes.
     private const string Rows = """
@@ -79,7 +63,7 @@ public sealed partial class GraphMailService
 {
     internal string? CurrentHome(Guid account) => Configuration(account).Home;
 
-    internal Task<GraphFolder> ResolveInbox(Guid account, CancellationToken token) => Run(account, async () =>
+    private async Task<GraphFolder> ResolveInbox(Guid account, CancellationToken token)
     {
         const string route = Root + "mailFolders/inbox";
         using var data = await Json(account, route + "?$select=id,displayName,childFolderCount", new Uri(route).AbsolutePath, token);
@@ -91,5 +75,5 @@ public sealed partial class GraphMailService
         cmd.Parameters.AddWithValue("$a", account.ToString()); cmd.Parameters.AddWithValue("$h", CurrentHome(account)!); cmd.Parameters.AddWithValue("$f", folder.Id);
         token.ThrowIfCancellationRequested(); cmd.ExecuteNonQuery();
         return folder;
-    }, token);
+    }
 }

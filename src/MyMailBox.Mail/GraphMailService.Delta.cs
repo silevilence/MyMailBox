@@ -12,7 +12,8 @@ public sealed partial class GraphMailService
     private async Task<GraphDeltaStore> Delta(Guid account, CancellationToken token)
     {
         await Account(account, token);
-        return new(_store, account, Configuration(account).Home ?? throw new InvalidDataException("请先登录对应微软账户。"));
+        return new(_store, account, Configuration(account).Home ??
+            throw MailboxFailure.Mark(new InvalidDataException("请先登录对应微软账户。"), MailboxFailureKind.Authorization));
     }
     public async Task<IReadOnlyList<GraphSyncScope>> Scopes(Guid account, CancellationToken token) =>
         (await Delta(account, token)).Scopes();
@@ -23,9 +24,13 @@ public sealed partial class GraphMailService
     public Task<GraphSyncScope> Sync(Guid account, GraphFolder folder, CancellationToken token) =>
         SyncPages(account, folder, null, token);
 
-    internal Task<GraphSyncScope> SyncPages(Guid account, GraphFolder folder, int? remaining, CancellationToken token) => Run(account, async () =>
+    internal Task<GraphSyncScope> SyncPages(Guid account, GraphFolder? requested, int? range, CancellationToken token) => Run(account, async () =>
     {
         var store = await Delta(account, token);
+        // Keep inbox discovery, the cursor and pending reads under the same account lock.
+        var folder = requested ?? await ResolveInbox(account, token);
+        if (requested != null && store.NeedsInboxResolution()) await ResolveInbox(account, token);
+        var remaining = range;
         var state = store.Begin(folder);
         var route = Root + "mailFolders/" + Id(folder.Id) + "/messages/delta";
         var initial = route + "?$select=id,subject,from,receivedDateTime,isRead,hasAttachments";
@@ -60,8 +65,10 @@ public sealed partial class GraphMailService
             var items = root.GetProperty("value");
             state = store.Apply(folder.Id, state, items, checkedLink, final, token);
             remaining -= items.GetArrayLength();
-            if (final || remaining <= 0) return store.Scopes().Single(s => s.Id == folder.Id);
+            if (final || remaining <= 0) break;
         }
+        await store.DownloadWaiting(folder.Id, range ?? int.MaxValue, (id, t) => DownloadOriginal(account, id, t), token);
+        return store.Scopes().Single(s => s.Id == folder.Id);
     }, token);
 
     // Graph may return either segment-style or OData key-style links for the same folder.

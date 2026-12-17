@@ -30,6 +30,33 @@ internal sealed class GraphDeltaStore(SqliteMailStore store, Guid account, strin
         if (folder != null) cmd.Parameters.AddWithValue("$f", folder);
         return cmd;
     }
+    internal bool NeedsInboxResolution()
+    {
+        using var db = store.Open();
+        using var cmd = Command(db);
+        cmd.CommandText = """
+            SELECT EXISTS(SELECT 1 FROM receive_rule WHERE enabled AND (account IS NULL OR account=$a))
+               AND NOT EXISTS(SELECT 1 FROM graph_inboxes WHERE account=$a AND home=$h)
+            """;
+        return Convert.ToBoolean(cmd.ExecuteScalar());
+    }
+
+    internal async Task DownloadWaiting(string folder, int limit, Func<string, CancellationToken, Task<Guid>> download, CancellationToken token)
+    {
+        using var db = store.Open();
+        using var cmd = Command(db, folder);
+        cmd.CommandText = "SELECT 1 FROM graph_inboxes WHERE account=$a AND home=$h AND folder=$f";
+        if (cmd.ExecuteScalar() == null) return;
+        cmd.CommandText = "SELECT 1 FROM graph_items WHERE account=$a AND home=$h AND folder=$f AND id=$id";
+        var id = cmd.Parameters.Add("$id", SqliteType.Text);
+        await new CloudInbox(account, home).DownloadWaiting(store, limit, async (remote, t) =>
+        {
+            id.Value = remote;
+            if (cmd.ExecuteScalar() == null) return null;
+            return await download(remote, t);
+        }, token);
+    }
+
     internal Cursor Begin(GraphFolder folder)
     {
         using var db = store.Open();
