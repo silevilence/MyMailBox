@@ -112,10 +112,10 @@ internal sealed class FeatureUiChecks : IDisposable
         ui.Text("schedule-cron", "0 9 * * MON-FRI"); ui.Click("schedule-preview"); ui.Status("schedule-preview-result", "09:00"); ui.Click("schedule-create"); ui.Status("schedule-status", "已保存");
         ui.SelectList("schedule-list", 0); ui.Click("schedule-pause"); ui.Status("schedule-status", "已暂停"); ui.Click("schedule-resume"); ui.Status("schedule-status", "已重新启用");
         Capture.Element(window).ToFile(Path.Combine(_output, "13-schedule.png"));
-        ui.Click("nav-updates/settings"); ui.Status("update-install-status", "公钥"); ui.Text("update-interval", "0"); ui.Click("update-save"); ui.Status("update-status", "1");
+        ui.Click("nav-updates/settings"); ui.Status("update-install-status", "检查到新版本后可下载并校验"); ui.Text("update-interval", "0"); ui.Click("update-save"); ui.Status("update-status", "1");
         ui.Text("update-interval", "6"); ui.Check("update-background", false); ui.Click("update-save"); ui.Status("update-status", "已保存");
         Capture.Element(window).ToFile(Path.Combine(_output, "14-updates.png"));
-        Console.WriteLine("PASS UI reminder delivery/snooze/cancel, CRON validation/preview/save/pause/resume, update settings and missing-key diagnosis");
+        Console.WriteLine("PASS UI reminder delivery/snooze/cancel, CRON validation/preview/save/pause/resume, update settings and configured release key");
         File.WriteAllText(Path.Combine(_output, "features-result.txt"), "PASS consolidated features\nRemote content requests: " + Volatile.Read(ref _requests) + "\nPDF: " + Directory.GetFiles(exportDirectory, "*.pdf").Single());
     }
 

@@ -2,12 +2,12 @@
 
 正式发布遵循 AGENTS.md：指定版本时先使用 generate-changelog 同步变更记录与全部耦合版本，再提交、打 V 前缀 Tag、推送，由 Actions 构建发布。单独运行检查不构成发布授权。
 
-- `pwsh -NoProfile -File scripts/check-release.ps1 -Tag V0.1.0 -Phase Prepare`：检查准备内容，拒绝已存在的规范化版本。当前尚无真实 changelog，此命令应报告缺失，不会自行生成。
+- 准备发布时运行 `pwsh -NoProfile -File scripts/check-release.ps1 -Tag <版本标签> -Phase Prepare`，检查项目版本和 [changelog.md](../changelog.md)。已存在的版本会被拒绝，包括只改变 V 大小写的标签。
 - `-Phase Tagged`：用于 CI，要求实际触发 Tag（可为历史小写 v）存在、HEAD 是该精确提交且无未提交变更。
 - `-OutputDirectory <新目录>`：输出 release-body.md 与 release-metadata.json，供打包/Release 使用。
 - `pwsh -NoProfile -File scripts/test-release.ps1`：临时仓库夹具；不修改本仓库 Tag。
 
-耦合版本范围为根 Directory.Build.props 与 src 下应用/契约/运行时/内置能力项目的有效 MSBuild Version。samples、tests 和 PackageReference 第三方版本不作为本应用版本。内置插件 manifest 的 1.0.0 是插件协议版本，独立于应用分发版本。
+耦合版本范围为根 Directory.Build.props 与 src 下应用/契约/运行时/内置能力项目的有效 MSBuild Version。samples、tests 和 PackageReference 第三方版本不作为本应用版本。同步桌面应用 `app.manifest` 的 `assemblyIdentity` 四段数字版本。内置插件 manifest 的 1.0.0 是插件协议版本，独立于应用分发版本。
 
 ## NSIS 安装包
 
@@ -33,10 +33,10 @@ Graph 登录应用标识由仓库 Actions Secret `MYMAILBOX_GRAPH_CLIENT_ID` 提
 
 `.github/workflows/release.yml` 同时监听 V* 与 v*。构建 job 只读权限，调用相同 Windows 构建并校验合法 SemVer、精确 Tag 提交、所有耦合版本与已提交 changelog。仅 publish job 有 contents:write；从当前 run 下载构建 artifact，重新核对 changelog 和 Tag，再签名、上传草稿、校验及公开。不使用自动生成的提交列表作为正文。
 
-准备正式发布前，把 `src/MyMailBox.Builtins/update-source.json` 的 publicKey 设置为真实 Ed25519 公钥，并在 GitHub Actions Secrets 配置 `MYMAILBOX_ED25519_SEED`（base64 编码的 32 字节 seed）。ReleaseTools 使用已经固定的 NetSparkle 配套 Ed25519 库签名，拒绝缺失 Secret 或公私钥不匹配；私钥不写到磁盘、不写入客户端、不输出日志。当前仓库公钥为空，流程将明确失败，不会自动生成正式密钥。
+自 V0.1.0 起，`src/MyMailBox.Builtins/update-source.json` 的 `publicKey` 固定了正式 Ed25519 验签公钥。后续发布沿用配对的 GitHub Actions Secret `MYMAILBOX_ED25519_SEED`（Base64 编码的 32 字节种子）。签名工具仅在内存中使用私钥，缺少 Secret 或密钥不匹配时会中止。不要为每次发布重新生成密钥，否则已安装的客户端无法验证新版本。
 
 发布资产为 NSIS 安装器、SHA256SUMS.txt、appcast.xml、appcast.xml.signature、build-manifest.json、ci-manifest.json、publish-files.json。签名 appcast 的 enclosure 包含安装器签名与插件 SDK 版本。实际下载 URL 保留触发 Tag 的大小写，展示版本统一 V。所有资源的 GitHub state/size/digest 都通过后才把 draft 改为 false；预发布设置 prerelease 并禁止成为稳定 latest。
 
 同 Tag 重跑可发现已存在草稿，复用摘要一致的上传，替换不一致的草稿资产。公开 Release 只作只读比对，差异报错而不覆盖；不移动或重建 Tag。上传验证依据 [GitHub Release API](https://docs.github.com/en/rest/releases/releases) 与 [资产摘要 API](https://docs.github.com/en/rest/releases/assets)，不重新下载全部安装资产核对哈希。
 
-`scripts/test-publish-release.ps1` 使用本地模拟 transport 验证发布状态机，`release-signing` 控制台组验证真实签名工具。两者不是 GitHub Actions / 真实 Release 验收。正式授权发布时仍须先运行 generate-changelog 技能并完成提交、Tag 与推送；本轮仅准备流程，未触发发布。
+`scripts/test-publish-release.ps1` 使用本地模拟 transport 验证发布状态机，`release-signing` 控制台组验证真实签名工具。正式发布后，还要核对对应的 [Actions 运行](https://github.com/silevilence/MyMailBox/actions/workflows/release.yml)、公开状态、版本说明和平台资产摘要。

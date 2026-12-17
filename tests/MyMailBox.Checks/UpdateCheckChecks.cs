@@ -57,6 +57,7 @@ internal static class UpdateCheckChecks
         var plugin = new PluginDefinition(new("updates-test", "1.0.0", 1, 1, PluginKind.Ordinary, "updates-test"), PluginOrigin.Builtin, "", (ctx, _) => UpdatePlugin.Apply(ctx, Path.Combine(root, "plugin"), null, alternate));
         await runtime.Start(plugin, new() { InstanceId = "updates-test" });
         var contract = pages.Pages.Single().Updates!; Check((await contract.Check(true)).State == UpdateCheckState.RateLimited, "second source supplied through plugin");
+        Check((await pages.Pages.Single().UpdateInstaller!.Status()).State == UpdateInstallState.Idle, "built-in release verification key missing");
         await runtime.Stop("updates-test"); Check(pages.Pages.Count == 0, "update page removed on unload");
         await PluginChecks.Reject(() => contract.Check(true), "停止");
         Console.WriteLine("PASS update checks: GitHub SemVer/channels/assets, 304, rate limits, proxy/timeout, persistent settings/cache/skip, alternative source and plugin drain");

@@ -30,8 +30,8 @@ NetSparkle 读取 appcast，不直接读取普通 GitHub Releases。发布流程
 
 “下载并校验”使用 Strict 签名 appcast 中的版本、URL、长度和 `urn:mymailbox:update:v1` 命名空间下的 sdkVersion，必须与选定 Release 资产一致；已验证的本地文件复用。下载内容存于工作空间 updates/downloads，不进入正常工作空间备份。公钥为空时仅允许版本检查。下载中可取消；进入 Ready 前及用户点击“安装更新并退出”时重新检查文件长度、SHA256、Ed25519 和版本递增关系。
 
-更新前宿主先检查启用的外部插件 SDK 范围，依次调用 AddUpdatePreparation 注册的保存参与者，再停止配置监听、排空插件和后台计划，创建 updates/backups 下的一致性备份。任何一步失败不启动安装；若部分插件已停止，提示关闭后重启。真实写信草稿/发件箱能力尚未实现，不能以保存参与者测试声称这些数据已验收。
+更新前宿主先检查启用的外部插件 SDK 范围，依次调用 AddUpdatePreparation 注册的保存参与者，再停止配置监听、排空插件和后台计划，创建 updates/backups 下的一致性备份。任何一步失败不启动安装；若部分插件已停止，提示关闭后重启。写信窗口在此阶段将未保存的修改写入草稿。
 
 MyMailBox.UpdateHost 与主程序采用相同的 .NET 10 win-x64 framework-dependent JIT 发布方式。宿主把助手复制到工作空间独立目录，避免锁住安装目录 DLL。助手等待精确父进程退出（最多 90 秒）、再次验签，以直接进程调用执行 NSIS `/S /D=<原安装目录>`，不通过 shell 拼接命令；成功后检查运行时并启动新应用。安装执行与网络检查分层。升级状态写入 updates/upgrade-state.json，包含备份路径；主程序核对目标版本、配置和工作空间初始化后才确认完成。失败不删除邮件/插件数据、不自动回滚数据库；从备份恢复到新工作空间，在线账户可能需要重新授权。
 
-`update-install` 定向组不运行安装器，验证签名/SDK/哈希/重启/取消与失败边界。真实安装升级、保存原文/插件数据及备份证据见 [整体验收](validation/2026-11-17-independent-tasks.md)；正式公钥和 Actions 签名 Secrets 尚未准备，不应把当前开发构建当作已部署的自动更新通道。
+`update-install` 定向组不运行安装器，验证签名/SDK/哈希/重启/取消与失败边界。本地安装升级、保存原文、插件数据及备份证据见[整体验收](validation/2026-11-17-independent-tasks.md)。V0.1.0 起随客户端分发正式验签公钥，签名配置和公开流程见[发布校验](release.md#tag-release-工作流)。
