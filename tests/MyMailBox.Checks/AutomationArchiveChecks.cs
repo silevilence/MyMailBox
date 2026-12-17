@@ -65,7 +65,21 @@ internal static partial class AutomationChecks
         var archived=(await f.Store.List(month.Id,0,10)).Items.Single();
         MailChecks.Check(run.State=="done"&&run.Done==1 && (await f.Protocols.Messages(account.Id,source,0,20)).Items.Count==0&&
             (await new MyMailBox.Mail.MimeReader().Parse(await f.Store.Read(archived.Id))).Text.Contains("完整原文"),"Verified cross-store archive failed: "+run.Detail);
+        var destination = await f.Protocols.Create(account.Id, null, path + "-completed");
+        await server.AppendAsync(new MailKit.AppendRequest(mime, MailKit.MessageFlags.None) { InternalDate = mime.Date });
+        await f.Protocols.Sync(account.Id, path, 20);
+        var direct = ArchiveDefinition(account.Id, source, root) with
+        {
+            Archive = null, Actions = [new(TaskActionKind.Move, destination)]
+        };
+        var impact = await f.Auto.PreviewActions(direct);
+        direct = await f.Auto.Save(direct with { Approval = impact.Approval });
+        var moved = await f.Auto.Advance((await f.Auto.Start(direct.Id, "manual")).Id);
+        await f.Protocols.Sync(account.Id, path + "-completed", 20);
+        MailChecks.Check(moved.Done == 1 && (await f.Protocols.Messages(account.Id, source, 0, 10)).Items.Count == 0 &&
+            (await f.Protocols.Messages(account.Id, destination, 0, 10)).Items.Count == 1, "IMAP task move failed: " + moved.Detail);
         await peer.DisconnectAsync(true);
+        Console.WriteLine("PASS approved task move to a specified IMAP folder");
         Console.WriteLine("PASS real IMAP archive, target write failure preserves source, resumed month archive verified before expunge, no duplicates");
     }
 }

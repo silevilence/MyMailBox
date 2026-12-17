@@ -91,8 +91,13 @@ public sealed partial class MailAutomationService
         c.CommandText="SELECT definition,snapshot FROM automation_run WHERE id=$id AND state IN ('ready','running')";
         AutomationPlan plan;TargetSnapshot snap;using(var r=c.ExecuteReader()){if(!r.Read())return Run(run);plan=JsonSerializer.Deserialize<AutomationPlan>(r.GetString(0))!;snap=JsonSerializer.Deserialize<TargetSnapshot>(r.GetString(1))!;}
         c.CommandText="SELECT definition FROM automation_plan WHERE id=$plan";c.Parameters.AddWithValue("$plan",plan.Id.ToString());
-        if(c.ExecuteScalar() is not string current || !JsonSerializer.Deserialize<AutomationPlan>(current)!.Enabled)
-        {await Control(run,false,token);return Run(run);}
+        var active = c.ExecuteScalar() is string current ? JsonSerializer.Deserialize<AutomationPlan>(current) : null;
+        if (active?.Enabled != true) { await Control(run, false, token); return Run(run); }
+        if (plan.Actions.Any(Destructive) && (plan.Approval != Approval(plan) || active.Approval != plan.Approval))
+        {
+            PauseRun(run, "移动或删除的批准已变更，已暂停旧任务。请核对任务及原件。");
+            return Run(run);
+        }
         try
         {
             await CheckExtensions(plan,snap.At,token);
@@ -137,7 +142,6 @@ public sealed partial class MailAutomationService
     private async Task<(string,string)> ArchiveItem(Guid run,AutomationPlan plan,TargetSnapshot snap,TargetMail mail,Guid op,Guid? dest,SqliteCommand c,CancellationToken token)
     {
         var archive=plan.Archive!;
-        Task<string?> Guard(CancellationToken t)=>Run(run).State=="running"?RecheckCurrent(plan,snap,mail,plan.Actions.Length>0,t):Task.FromException<string?>(new ExecutionStopped());
         if(mail.Sent is null)return("skipped","缺少发送日期，无法确定归档年月。");
         if(dest is null)
         {
@@ -157,17 +161,27 @@ public sealed partial class MailAutomationService
             dest=await Child(await Child(archive.Folder,date.ToString("yyyy")),date.ToString("MM"));
             c.CommandText="UPDATE automation_item SET destination=$dest WHERE run=$id AND ordinal=$n";c.Parameters.AddWithValue("$dest",dest.Value.ToString());c.ExecuteNonQuery();
         }
-        if(archive.Account==mail.Account)
+        return await MoveItem(run, plan, snap, mail, op, archive.Account, dest.Value, plan.Actions.Length > 0, token);
+    }
+
+    private async Task<(string State, string Note)> MoveItem(Guid run, AutomationPlan plan, TargetSnapshot snap,
+        TargetMail mail, Guid op, Guid destinationAccount, Guid dest, bool changedOwnFlags, CancellationToken token)
+    {
+        if (mail.Folder == dest) return ("skipped", "已位于目标目录。");
+        Task<string?> Guard(CancellationToken t) => Run(run).State == "running"
+            ? RecheckCurrent(plan, snap, mail, changedOwnFlags, t)
+            : Task.FromException<string?>(new ExecutionStopped());
+        if (destinationAccount == mail.Account)
         {
             using var db=_store.Open();using var receipt=db.CreateCommand();receipt.CommandText="SELECT count(*) FROM mail_move_undo WHERE id=$op AND message=$key";receipt.Parameters.AddWithValue("$op",op.ToString());receipt.Parameters.AddWithValue("$key",mail.Key);
             if((long)receipt.ExecuteScalar()!>0)return("done","已核实本地移动回执。");
             if(Run(run).State!="running")return("pending","等待恢复。");
-            if(await RecheckCurrent(plan,snap,mail,plan.Actions.Length>0,token) is {} changed)return("skipped",changed);
+            if(await RecheckCurrent(plan,snap,mail,changedOwnFlags,token) is {} changed)return("skipped",changed);
             var row=(await _protocols.Apply(new MailActionRequest(mail.Account,mail.Folder,[mail.Key],MailAction.Move,dest){OperationId=op},token)).Single();
             if(!row.Success)throw new InvalidDataException(row.Detail);return("done",row.Detail);
         }
-        var transfer=await _protocols.Plan(new(op,mail.Account,mail.Folder,mail.Key,dest.Value,true),token);
-        if(transfer.Phase=="planned" && await RecheckCurrent(plan,snap,mail,plan.Actions.Length>0,token) is {} stale)return("skipped",stale);
+        var transfer=await _protocols.Plan(new(op,mail.Account,mail.Folder,mail.Key,dest,true),token);
+        if(transfer.Phase=="planned" && await RecheckCurrent(plan,snap,mail,changedOwnFlags,token) is {} stale)return("skipped",stale);
         MailTransfer completed;
         try{completed=await _protocols.ContinueTransfer(op,null,Guard,token);}catch(ExecutionStopped){return("pending","后续工作已停止。");}
         return completed.Phase switch{"done"=>("done",completed.Detail),"canceled"=>("skipped",completed.Detail),_=>throw new InvalidDataException(completed.Detail)};

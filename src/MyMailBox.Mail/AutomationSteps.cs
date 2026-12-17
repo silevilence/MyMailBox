@@ -6,7 +6,7 @@ namespace MyMailBox.Mail;
 
 public sealed partial class MailAutomationService
 {
-    private static bool Destructive(TaskAction a)=>a.Kind is TaskActionKind.Trash or TaskActionKind.DeletePermanently;
+    private static bool Destructive(TaskAction a)=>a.Kind is TaskActionKind.Move or TaskActionKind.Trash or TaskActionKind.DeletePermanently;
     private static bool SendsMail(TaskAction a) => a.Kind is TaskActionKind.AutoReply or TaskActionKind.AutoForward;
     private static string Approval(AutomationPlan plan)
     {
@@ -24,6 +24,8 @@ public sealed partial class MailAutomationService
         {
             TaskActionKind.AutoReply or TaskActionKind.AutoForward => ProtocolMailService.DescribeAutomatic(a.Kind == TaskActionKind.AutoForward, a.Argument),
             TaskActionKind.Extension=>"扩展动作："+Extensions.First(d=>d.Id==a.Extension!.Id).Name,TaskActionKind.Copy=>"复制完整邮件 → "+folders.First(s=>s.Folder==a.Destination).Name,
+            TaskActionKind.Move => "移出原目录 → " + folders.First(s => s.Folder == a.Destination).Name +
+                (folders.First(s => s.Folder == a.Destination).Account != plan.Target!.Account ? "，验证本地副本后清理来源" : ""),
             TaskActionKind.SaveAttachments=>"保存附件 → "+a.Argument,TaskActionKind.ExportEml=>"导出完整 EML → "+a.Argument,
             TaskActionKind.Notify=>"显示通知："+a.Argument,TaskActionKind.Label=>"添加分类："+a.Argument,
             TaskActionKind.Trash=>"移至垃圾箱，邮件将离开原目录。",TaskActionKind.DeletePermanently=>"永久删除原文及附件，此操作无法撤销。",
@@ -45,11 +47,13 @@ public sealed partial class MailAutomationService
             var a=p.Actions[i];
             if(!Enum.IsDefined(a.Kind)||!Enum.IsDefined(a.Failure)||a.Retries is <0 or >3||a.Failure==StepFailure.Retry && a.Retries==0)
                 throw new InvalidDataException("步骤失败时可停止、继续或重试 1–3 次。");
-            if(a.Kind==TaskActionKind.Copy)
+            if (a.Kind is TaskActionKind.Copy or TaskActionKind.Move)
             {
                 var dest=scopes.SingleOrDefault(s=>s.Folder.HasValue&&s.Folder==a.Destination);
                 if(dest is null||dest.Folder==p.Target.Folder||dest.Account!=source && !accounts.Any(x=>x.Id==dest.Account&&x.Enabled&&x.Provider=="local"))
-                    throw new InvalidDataException("请选择同账户其他目录或可验证的本地复制目标。");
+                    throw new InvalidDataException("请选择同账户其他目录或可验证的本地目标。");
+                if (a.Kind == TaskActionKind.Move && account.Provider == "pop3" && dest.Account != source)
+                    throw new InvalidDataException("POP3 下载副本只能复制到其他本地邮箱。");
             }
             if(a.Kind is TaskActionKind.SaveAttachments or TaskActionKind.ExportEml)
             {
@@ -66,9 +70,12 @@ public sealed partial class MailAutomationService
             }
             if(Destructive(a))
             {
-                if(account.Provider is not ("local" or "pop3"))throw new InvalidDataException("此提供者未声明可自动执行的删除能力。");
-                if(i!=p.Actions.Length-1||p.Archive is not null)throw new InvalidDataException("移到垃圾箱或永久删除必须是最后一步。");
-                if(save && p.Approval!=Approval(p))throw new InvalidDataException("保存删除动作前请预览本次影响并确认。");
+                if (a.Kind != TaskActionKind.Move && account.Provider is not ("local" or "pop3"))
+                    throw new InvalidDataException("此提供者未声明可自动执行的删除能力。");
+                if (i != p.Actions.Length - 1 || p.Archive is not null)
+                    throw new InvalidDataException("移动、移到垃圾箱或永久删除必须是最后一步，不能再执行按月归档。");
+                if (save && p.Enabled && p.Approval != Approval(p))
+                    throw new InvalidDataException("保存移动或删除动作前请预览本次影响并确认。");
             }
         }
     }
@@ -95,14 +102,22 @@ public sealed partial class MailAutomationService
             step.Parameters.AddWithValue("$op",Guid.NewGuid().ToString());step.Parameters.AddWithValue("$kind",(int)a.Kind);step.ExecuteNonQuery();
             step.CommandText="SELECT op,state,detail FROM automation_step"+key;
             Guid op;string state,note;using(var r=step.ExecuteReader()){r.Read();op=Guid.Parse(r.GetString(0));state=r.GetString(1);note=r.GetString(2);}
+            if (state == "skipped" && Destructive(a)) return (state, note);
             if(state is "done" or "skipped")continue;
             if(state=="continued"){partial=true;continue;}
             bool safeReplay=SendsMail(a) || a.Kind is TaskActionKind.Extension or TaskActionKind.SaveAttachments or TaskActionKind.Read or TaskActionKind.Unread or TaskActionKind.Star or TaskActionKind.Unstar or TaskActionKind.Label or TaskActionKind.ExportEml;
+            var target = a.Kind == TaskActionKind.Move
+                ? (await _store.Folders(token)).SingleOrDefault(f => f.Id == a.Destination)
+                    ?? throw new InvalidDataException("移动目标已失效，请重新选择目录。")
+                : null;
+            // Local moves have a receipt. Cross-account moves resume from the transfer journal.
+            bool remoteMove = target?.AccountId == mail.Account && mail.Validity.HasValue;
+            if (target != null && !remoteMove) safeReplay = true;
             if(state=="uncertain"||state=="started"&&!safeReplay)
             {
                 Set("uncertain","上次步骤回执缺失，已停止。请核对副本、导出物或通知记录。");throw new InvalidDataException("存在未确认的外部效果，请核对步骤记录。");
             }
-            if((Destructive(a) || SendsMail(a)) && await RecheckCurrent(p,snapshot,mail,i>0,token) is {} changed)
+            if(target == null && (Destructive(a) || SendsMail(a)) && await RecheckCurrent(p,snapshot,mail,i>0,token) is {} changed)
             {Set("skipped",changed);return("skipped",changed);}
             int limit=a.Failure==StepFailure.Retry?1+a.Retries:1;
             for(int attempt=1;attempt<=limit;attempt++)
@@ -110,7 +125,13 @@ public sealed partial class MailAutomationService
                 step.CommandText="UPDATE automation_step SET state='started',attempts=attempts+1"+key;step.ExecuteNonQuery();
                 try
                 {
-                    if (SendsMail(a))
+                    if (target != null)
+                    {
+                        var outcome = await MoveItem(run, p, snapshot, mail, op, target.AccountId, target.Id, i > 0, token);
+                        if (outcome.State != "pending") Set(outcome.State, outcome.Note);
+                        if (outcome.State != "done") return outcome;
+                    }
+                    else if (SendsMail(a))
                     {
                         var result = await AutomaticStep(run,a,mail,op,token);
                         Set(result.Skipped ? "skipped" : "done", result.Detail);
@@ -123,6 +144,7 @@ public sealed partial class MailAutomationService
                 catch(Exception e)
                 {
                     // An interrupted or negative remote COPY response can leave an unacknowledged side effect.
+                    if (remoteMove) { Set("uncertain", "远端移动结果未确认，请核对来源和目标。"); throw; }
                     if(a.Kind==TaskActionKind.Copy && mail.Validity.HasValue){Set("uncertain","远端复制结果未确认。");throw;}
                     if(attempt<limit && (safeReplay||mail.Validity is null && a.Kind is TaskActionKind.Copy or TaskActionKind.Trash or TaskActionKind.DeletePermanently)){Set("retry",e.Message);continue;}
                     if(a.Failure==StepFailure.Continue){Set("continued",e.Message);partial=true;break;}

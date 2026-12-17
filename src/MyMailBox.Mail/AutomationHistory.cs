@@ -12,7 +12,7 @@ public sealed partial class MailAutomationService
     public Task Cancel(Guid run,CancellationToken token=default)=>Task.Run(()=>
     {
         using var db=_store.Open();using var c=db.CreateCommand();c.CommandText="""
-            UPDATE automation_run SET state='canceled',detail='已停止后续工作。已完成的复制、删除、导出与通知保留原结果。'
+            UPDATE automation_run SET state='canceled',detail='已停止后续工作。已完成的移动、复制、删除、导出与通知保留原结果。'
             WHERE id=$id AND state IN ('ready','running','paused','failed')
             """;
         c.Parameters.AddWithValue("$id",run.ToString());if(c.ExecuteNonQuery()!=1)throw new InvalidDataException("这次执行已经结束。");

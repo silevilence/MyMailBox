@@ -154,6 +154,13 @@ internal static class ProtocolUiChecks
             ui.Click("auto-archive-preview");ui.Status("auto-status","2025/04");ui.Click("auto-start");
             if(!SpinWait.SpinUntil(()=>auto.Runs(archive.Id).GetAwaiter().GetResult().Any(r=>r.State=="done"),15000))throw new Exception("UI archive failed to finish");
             ui.Click("auto-history-refresh");ui.Status("auto-status","完成 1");ui.Click("auto-run-details");ui.Status("auto-status","任务配置版本 1");
+            planChoices.Expand(); planChoices.Items.Single(i => i.Text == "恢复事件").Select(); planChoices.Collapse();
+            ui.Click("auto-load"); ui.Expand("组合动作");
+            var kinds = ui.Find("auto-action-kind").AsComboBox();
+            kinds.Expand(); kinds.Items.Single(i => i.Text == "移动").Select(); kinds.Collapse();
+            var destinations = ui.Find("auto-action-destination").AsComboBox();
+            destinations.Expand(); destinations.Items.Single(i => i.Text.EndsWith("界面归档")).Select(); destinations.Collapse();
+            ui.Click("auto-step-add"); ui.Click("auto-actions-preview"); ui.Status("auto-status", "移出原目录");
             ui.Click("nav-reminders/activity");ui.Click("activity-refresh");ui.Status("activity-status","第 1");ui.Click("activity-open");
             ui.Click("nav-local-mail/inbox");
             Capture.Element(window).ToFile(Path.Combine(output, "04-local.png"));
