@@ -15,10 +15,12 @@ public sealed partial class ProtocolMailService
         ? $"自动转发到 {value}，仅发送主题和可读正文，不含附件。每账户每小时最多 {AutomaticHourlyLimit} 封。"
         : $"自动回复原信的退信地址，使用固定回复「{value}」。同一收件人每天最多一次，每账户每小时最多 {AutomaticHourlyLimit} 封。";
 
-    internal async Task ValidateAutomatic(Guid? source, bool forward, string value, CancellationToken token)
+    internal async Task<MailAccount> ValidateAutomatic(Guid? source, bool forward, string value, CancellationToken token)
     {
         if (!source.HasValue) throw new InvalidDataException("自动外发需要明确选择具有收发能力的账户。");
-        await Account(source.Value, AccountCapabilities.Receive | AccountCapabilities.Send, token);
+        var identity = await SendingAccount(source.Value, token);
+        if (!identity.Capabilities.HasFlag(AccountCapabilities.Receive))
+            throw new InvalidDataException("自动外发需要具有收发能力的账户。");
         if (forward)
         {
             if (value.Contains('\r') || value.Contains('\n') || !MailboxAddress.TryParse(value, out var address) ||
@@ -27,11 +29,12 @@ public sealed partial class ProtocolMailService
         }
         else if (string.IsNullOrWhiteSpace(value) || value.Length > 4096)
             throw new InvalidDataException("自动回复需要填写 1–4096 字的固定正文。");
+        return identity;
     }
 
     internal async Task<AutomaticMailResult> ApplyAutomatic(Guid operation, Guid source, Guid folder, string key, bool forward, string value, CancellationToken token)
     {
-        await ValidateAutomatic(source, forward, value, token);
+        var identity = await ValidateAutomatic(source, forward, value, token);
         var request = new TransferRequest(operation, source, folder, key, Guid.Empty, false);
         var content = Guid.TryParse(key, out _) ? _transfers.ReadLocal(request) : await ReadTransferSource(request, token);
         using var original = await MimeMessage.LoadAsync(new MemoryStream(content.Raw, false), token);
@@ -51,7 +54,6 @@ public sealed partial class ProtocolMailService
         else if (path is null || !MailboxAddress.TryParse(path.Trim('<','>'), out recipient))
             return new(true,"缺少可验证的退信地址，已跳过自动回复。");
 
-        var identity = await Account(source, AccountCapabilities.Send, token);
         var aliases = _draftStore.Profile(source).Aliases.Append(identity.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (aliases.Contains(recipient.Address) || original.From.Mailboxes.Any(a => aliases.Contains(a.Address)))
             return new(true,"已跳过发给自己或来自本账户的邮件。");

@@ -57,9 +57,43 @@ internal static partial class GraphChecks
         var largeId = Guid.NewGuid();
         var large = await drafts.AddPart(largeId, account.Id, "large.bin", new MemoryStream(new byte[3*1024*1024]), false);
         await Reject(() => outbox.Enqueue(largeId, account.Id, reply.Message() with { PartIds = [large.Id] }), "4 MiB");
+        var plan = await AutomaticGraph(store, outbox, handler, account.Id);
         await graph.Disconnect(account.Id);
+        var tasks = new MailAutomationService(store, new(store, outbox), outbox);
+        await Reject(() => tasks.PreviewActions(plan), "不支持");
         Check(!(await accounts.List()).Single(a=>a.Id==account.Id).Capabilities.HasFlag(AccountCapabilities.Send), "Sending still enabled after disconnect");
         Console.WriteLine($"PASS {provider} Graph write fixture: incremental consent, MIME draft and reply with Bcc/attachment, bounded payload, accepted vs unknown submission, move mapping and disconnect");
+    }
+
+    private static async Task<AutomationPlan> AutomaticGraph(SqliteMailStore store, ProtocolMailService outbox, WriteHandler handler, Guid account)
+    {
+        var tasks = new MailAutomationService(store, new(store, outbox), outbox);
+        var folder = (await store.Folders()).Single(f => f.AccountId == account && f.Role == "graph-downloads").Id;
+        var plan = new AutomationPlan(Guid.NewGuid(), 0, "转发核对", new(account, folder, "", "count>=1", 0, 0), true)
+        {
+            Target = new(account, folder, false, "", null, null, 0, 0, false, "", SearchOrder.Oldest, 10, 0, null),
+            Actions = [new(TaskActionKind.AutoForward, Argument: "approved@example.invalid")]
+        };
+        int before = handler.Calls;
+        await Reject(() => tasks.Save(plan), "预览");
+        var preview = await tasks.PreviewActions(plan);
+        Check(preview.Selected == 1 && preview.Effects.Single().Contains("approved@example.invalid") && before == handler.Calls,
+            "Automatic preview sent mail or hid recipient");
+        plan = await tasks.Save(plan with { Approval = preview.Approval });
+        await Reject(() => tasks.Save(plan with { Actions = [new(TaskActionKind.AutoForward, Argument: "other@example.invalid")] }), "预览");
+        handler.Next = r =>
+        {
+            using var mail = MimeMessage.Load(new MemoryStream(Convert.FromBase64String(r.Content!.ReadAsStringAsync().Result)));
+            Check(r.RequestUri!.AbsolutePath.EndsWith("/me/sendMail") && mail.To.Mailboxes.Single().Address == "approved@example.invalid" &&
+                mail.Headers["Auto-Submitted"] == "auto-generated" && mail.Headers.Contains("X-MyMailBox-Automation") &&
+                mail.TextBody!.Trim() == "Original body" && !mail.Attachments.Any(), "Automatic submission lost its restrictions");
+            return new(HttpStatusCode.Accepted);
+        };
+        var run = await tasks.Advance((await tasks.Start(plan.Id, "manual")).Id);
+        Check(run.Done == 1 && handler.Calls == before + 1, "Approved automatic mail did not reach Graph: " + run.Detail);
+        await tasks.Advance((await tasks.Start(plan.Id, "repeat")).Id);
+        Check(handler.Calls == before + 1, "Same message was automatically sent twice");
+        return plan;
     }
 
     private sealed class WriteHandler : HttpMessageHandler
