@@ -8,7 +8,7 @@ CI 修复验证：普通 push/PR 不再触发构建；修正 `runner.temp` 的�
 
 桌面界面已重新整理。收件箱、写信、草稿箱和发件箱可直接进入，插件可按名称查找和启停。本机办公样本和验证范围见[办公邮箱界面改版](../../docs/validation/2026-11-19-office-ui.md)。
 
-2026-12-17 已按用户选择加入 [39 Microsoft 365 组织账户](issues/39-exchange-online.md)，本地样本通过，真实授权暂缓。99–108 不纳入本轮。
+2026-12-17 首版功能已按 01–98 范围实现，[39 Microsoft 365 组织账户](issues/39-exchange-online.md)独立纳入首版，99–108 暂不加入。完整构建、回环收发和断网沙盒中的 11 组界面自动化通过。服务商和公司账户、经典 Outlook 真实来源及测试 Release 的验收状态单独保留。见[首版逐项记录与待验范围](issues/98-acceptance.md#验证与交付记录)。
 
 此前已完成 34 的断网重连与缓存翻页。真实账户、规则投递存储及发布环境的集中验收见[必做项记录](../../docs/validation/2026-11-19-task-000-local.md)。99–108 的产品范围未选入首版，十项均已完成[本地评估](../../docs/validation/2026-11-19-task-000-optional.md)。
 
@@ -25,7 +25,7 @@ CI 修复验证：普通 push/PR 不再触发构建；修正 `runner.temp` 的�
 | 范围 | 数量 | 处理方式 |
 | --- | --- | --- |
 | 必做及必要支撑 | 93 | 达成原始需求所需，按依赖推进 |
-| 条件路线或实现 | 5 | 按公司部署/规则评估选择，不默认全部实施或全部跳过 |
+| 条件路线或实现 | 5 | 39 已独立纳入，36–38 实现 ActiveSync 候选，68 实现可转换的规则子集 |
 | 可选扩展与范围决策 | 10 | 尚未选入首版；决策通过后按需细化 |
 
 初始分诊：77 项 `ready-for-agent`、31 项 `needs-info`。当前开发进度以各工单 `Progress` 和下表“当前进度”为准，验收证据见 [2026-11-17 整体验收](../../docs/validation/2026-11-17-independent-tasks.md)。ready 只表示任务说明就绪，不表示已解除依赖。
@@ -184,7 +184,7 @@ flowchart TD
 | [81 完成键盘与无障碍的核心使用路径](issues/81-ux-acceptance.md) | 必做 | [26](issues/26-reply-forward.md)、[63](issues/63-search-cancel.md)、[78](issues/78-task-history.md)、[80](issues/80-notifications.md) | ready-for-agent | 完成 |
 | [82 建立可复用的大邮箱验收数据集](issues/82-performance-fixtures.md) | 必做 | [63](issues/63-search-cancel.md)、[75](issues/75-archive-task.md) | ready-for-agent | 完成 |
 | [83 达到长列表搜索阅读和后台任务性能目标](issues/83-performance.md) | 必做 | [82](issues/82-performance-fixtures.md) | ready-for-agent | 完成 |
-| [84 联调各提供者的故障与恢复矩阵](issues/84-reliability.md) | 必做 | [47](issues/47-provider-sdk.md)、[78](issues/78-task-history.md)、[46](issues/46-sync-conflicts.md)、[35](issues/35-exchange-discovery.md)、[29](issues/29-qq.md)、[30](issues/30-netease.md)、[34](issues/34-graph-sync.md)、[33](issues/33-graph-send.md) | needs-info | 进行中 |
+| [84 联调各提供者的故障与恢复矩阵](issues/84-reliability.md) | 必做 | [47](issues/47-provider-sdk.md)、[78](issues/78-task-history.md)、[46](issues/46-sync-conflicts.md)、[35](issues/35-exchange-discovery.md)、[29](issues/29-qq.md)、[30](issues/30-netease.md)、[34](issues/34-graph-sync.md)、[33](issues/33-graph-send.md)、[36](issues/36-ews-read.md)、[37](issues/37-ews-send.md)、[38](issues/38-ews-sync.md)、[39](issues/39-exchange-online.md) | needs-info | 进行中 |
 | [85 受控地自动回复转发与调用外部动作](issues/85-automatic-replies.md) | 必要补充：默认关闭的高影响动作 | [67](issues/67-rule-preview.md)、[76](issues/76-task-actions.md)、[25](issues/25-outbox.md)、[09](issues/09-plugin-diagnostics.md) | needs-info | 完成 |
 
 ### H 打包发布与验收
@@ -201,7 +201,7 @@ flowchart TD
 | [93 验证从已安装旧版到 Actions 新版的升级](issues/93-update-e2e.md) | 必做 | [92](issues/92-tag-release.md)、[89](issues/89-update-install.md) | needs-info | 进行中 |
 | [94 验证每一类内置能力都可被外部实现替换](issues/94-extensibility-audit.md) | 必做 | [47](issues/47-provider-sdk.md)、[53](issues/53-import-resume.md)、[58](issues/58-bulk-export.md)、[64](issues/64-search-plugin.md)、[79](issues/79-automation-sdk.md)、[88](issues/88-update-check.md)、[08](issues/08-plugin-upgrade.md) | ready-for-agent | 完成 |
 | [97 完成安装迁移与故障恢复的使用指引](issues/97-user-guides.md) | 必做 | [53](issues/53-import-resume.md)、[56](issues/56-archive-export.md)、[78](issues/78-task-history.md)、[93](issues/93-update-e2e.md)、[95](issues/95-settings-transfer.md)、[96](issues/96-tray-lifetime.md) | ready-for-agent | 完成 |
-| [98 按原始需求逐项完成发布前验收](issues/98-acceptance.md) | 必做 | [81](issues/81-ux-acceptance.md)、[83](issues/83-performance.md)、[84](issues/84-reliability.md)、[85](issues/85-automatic-replies.md)、[52](issues/52-pst-fidelity.md)、[94](issues/94-extensibility-audit.md)、[97](issues/97-user-guides.md)、[27](issues/27-address-suggestions.md)、[28](issues/28-scheduled-send.md)、[54](issues/54-rules-import-spike.md)、[57](issues/57-readable-export.md) | needs-info | 进行中 |
+| [98 按原始需求逐项完成发布前验收](issues/98-acceptance.md) | 必做 | [81](issues/81-ux-acceptance.md)、[83](issues/83-performance.md)、[84](issues/84-reliability.md)、[85](issues/85-automatic-replies.md)、[52](issues/52-pst-fidelity.md)、[94](issues/94-extensibility-audit.md)、[97](issues/97-user-guides.md)、[27](issues/27-address-suggestions.md)、[28](issues/28-scheduled-send.md)、[54](issues/54-rules-import-spike.md)、[57](issues/57-readable-export.md)、[36](issues/36-ews-read.md)、[37](issues/37-ews-send.md)、[38](issues/38-ews-sync.md)、[39](issues/39-exchange-online.md) | needs-info | 进行中 |
 
 ### I 配置迁移与运行方式
 
