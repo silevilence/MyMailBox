@@ -68,6 +68,15 @@ internal static class OutlookRuleChecks
         if (fromOutlook.ClientOnly != null || fromOutlook.Conditions.Single().Values.Single() != "合同" ||
             fromOutlook.Actions[0].Field != "stop" || fromOutlook.Actions[1].Candidate)
             throw new Exception("经典 Outlook 规则读取遗漏或误判规则内容。");
+        dynamic address = new System.Dynamic.ExpandoObject();
+        address.Enabled = true; address.ConditionType = 17; address.Address = new[] { "@example.invalid", "sales@" };
+        dynamic header = new System.Dynamic.ExpandoObject();
+        header.Enabled = true; header.ConditionType = 15; header.Text = new[] { "X-Project:" };
+        example.Conditions = Collection((object)address, (object)header);
+        var parts = ClassicOutlookRules.ReadInventory(new("本机配置", "fixture", "工作"), Collection((object)example), default)
+            .Rules.Single().Conditions;
+        MailChecks.Check(parts[0].Field == "sender-address" && parts[0].Values.SequenceEqual(new[] { "@example.invalid", "sales@" })
+            && parts[1].Field == "header" && parts[1].Values.Single() == "X-Project:", "Lost sender address or message header");
         var file = Path.Combine(path,"inventory.json");
         await File.WriteAllBytesAsync(file,JsonSerializer.SerializeToUtf8Bytes(new OutlookRuleInventory(1,"测试","邮件",[source]),new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         var inventory = await OutlookRuleImport.Read(file,default);

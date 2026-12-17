@@ -21,10 +21,10 @@ function Read-RuleParts($Collection, [bool]$Actions) {
         }
         $result = [ordered]@{ index=$index; type=$type; field=''; values=@(); candidate=$false; reason='' }
         try {
-            if (!$Actions -and $type -in 2,13,14,16,17) {
-                $result.field = @{2='subject';13='body';14='subject-or-body';16='recipient-address';17='sender-address'}[$type]
-                $result.values = @($part.Text | Where-Object { ![string]::IsNullOrWhiteSpace($_) })
-                $result.candidate = $result.values.Count -gt 0
+            if (!$Actions -and $type -in 2,13,14,15,16,17) {
+                $result.field = @{2='subject';13='body';14='subject-or-body';15='header';16='recipient-address';17='sender-address'}[$type]
+                $result.values = if ($type -in 16,17) { ,@($part.Address) } else { ,@($part.Text) }
+                $result.candidate = $result.values.Count -gt 0 -and @($result.values | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -eq 0
             } elseif ($Actions -and $type -in 19,21) {
                 $result.field = if ($type -eq 19) {'mark-read'} else {'stop'}
                 $result.candidate = $true
@@ -35,8 +35,8 @@ function Read-RuleParts($Collection, [bool]$Actions) {
                 $result.reason = 'Requires explicit destination mapping.'
             } elseif ($Actions -and $type -eq 2) {
                 $result.field = 'categories'
-                $result.values = @($part.Categories | Where-Object { ![string]::IsNullOrWhiteSpace($_) })
-                $result.candidate = $result.values.Count -gt 0
+                $result.values = @($part.Categories)
+                $result.candidate = $result.values.Count -gt 0 -and @($result.values | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -eq 0
             } else {
                 $result.field = if ($Actions) {"OlRuleActionType/$type"} else {"OlRuleConditionType/$type"}
                 $result.reason = 'Unsupported or opaque to the Outlook object model. Review the original rule.'
@@ -73,6 +73,9 @@ if ($SelfTest) {
     $valid=Read-Rule $r
     if (!$valid.candidate -or $valid.importEnabled -or $valid.exceptions.Count -ne 1 -or $valid.actions[1].field -ne 'stop') {throw 'Candidate semantics lost.'}
     if ($valid.clientOnly -ne $false) {throw 'Lost server-capable provenance.'}
+    $r.Conditions=Collection @([pscustomobject]@{Enabled=$true;ConditionType=16;Address=@('order@','staff@')},[pscustomobject]@{Enabled=$true;ConditionType=15;Text=@('X-Project:')})
+    $addresses=Read-Rule $r
+    if (!$addresses.candidate -or $addresses.conditions[0].values.Count -ne 2 -or $addresses.conditions[1].field -ne 'header') {throw 'Lost address or message header.'}
     $r.IsLocalRule=$true
     if ((Read-Rule $r).clientOnly -ne $true) {throw 'Lost client-only provenance.'}
     $r.IsLocalRule=$null

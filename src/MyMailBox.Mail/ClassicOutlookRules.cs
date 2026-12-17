@@ -66,12 +66,13 @@ public static class ClassicOutlookRules
                 {
                     (true,19) => "mark-read", (true,21) => "stop", (true,1) => "move", (true,5) => "copy",
                     (true,2) => "categories", (false,2) => "subject", (false,13) => "body",
-                    (false,14) => "subject-or-body", (false,16) => "recipient-address", (false,17) => "sender-address",
+                    (false,14) => "subject-or-body", (false,15) => "header", (false,16) => "recipient-address", (false,17) => "sender-address",
                     _ => "unsupported"
                 };
                 string[] values = field switch
                 {
                     "categories" => Words((object?)part.Categories),
+                    "recipient-address" or "sender-address" => Words((object?)part.Address),
                     "move" or "copy" => [(string)part.Folder.FolderPath,(string)part.Folder.EntryID,(string)part.Folder.StoreID],
                     "mark-read" or "stop" or "unsupported" => [],
                     _ => Words((object?)part.Text)
@@ -90,7 +91,7 @@ public static class ClassicOutlookRules
     private static string[] Words(object? value) => value switch
     {
         string s when !string.IsNullOrWhiteSpace(s) => [s],
-        Array a => a.OfType<string>().Where(s => !string.IsNullOrWhiteSpace(s)).ToArray(),
+        Array a when a.Cast<object?>().All(v => v is string s && !string.IsNullOrWhiteSpace(s)) => a.Cast<string>().ToArray(),
         _ => []
     };
 
