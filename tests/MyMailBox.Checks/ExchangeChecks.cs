@@ -153,6 +153,8 @@ internal static class ExchangeChecks
         wire.Expect("Sync","invalidKey","K4");wire.Expect("Sync","prime","0");wire.Expect("Sync","rebuild","K1");
         var recovered=await reopened.Delta(a,"box",marked.Cursor,100,default);
         Check(recovered.Changed.All(m => m.Historical), "Exchange rebuild emitted new deliveries");
+        Check(recovered.Changed.Single(m => m.Id == "m1").OriginalUnchanged,
+            "Exchange rebuild discarded the unified inbox reference to a preserved MIME body");
         Check(recovered.Removed.Contains("m2") && recovered.Changed.Any(m=>m.Id=="m1"),"Expired key retained removed messages");
         wire.Expect("MoveItems","invalidDestination","archive");
         await PluginChecks.Reject(() => reopened.Move(a,"box","m1","archive",default),"刷新目录");

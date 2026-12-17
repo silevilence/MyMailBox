@@ -152,10 +152,12 @@ public sealed partial class ExchangeMailbox
             INSERT INTO eas_event(account,folder,item) SELECT $a,$f,id FROM eas_item WHERE account=$a AND folder=$f
                 AND id NOT IN (SELECT id FROM eas_stage WHERE account=$a AND folder=$f);
             DELETE FROM eas_item WHERE account=$a AND folder=$f AND id NOT IN (SELECT id FROM eas_stage WHERE account=$a AND folder=$f);
-            INSERT INTO eas_event(account,folder,item,historical) SELECT $a,$f,id,1 FROM eas_stage WHERE account=$a AND folder=$f;
             INSERT INTO eas_item(account,folder,id,subject,sender,stamp,seen) SELECT account,folder,id,subject,sender,stamp,seen FROM eas_stage WHERE account=$a AND folder=$f
                 ON CONFLICT(account,folder,id) DO UPDATE SET subject=excluded.subject,sender=excluded.sender,stamp=excluded.stamp,seen=excluded.seen,
                     raw=CASE WHEN subject IS excluded.subject AND sender IS excluded.sender AND stamp IS excluded.stamp THEN raw END;
+            -- Only previously cached, unchanged originals survived the merge. Keep their local references.
+            INSERT INTO eas_event(account,folder,item,flags_only,historical)
+                SELECT $a,$f,id,raw IS NOT NULL,1 FROM eas_item WHERE account=$a AND folder=$f;
             DELETE FROM eas_stage WHERE account=$a AND folder=$f; DELETE FROM eas_build WHERE account=$a AND folder=$f
             """;
         c.ExecuteNonQuery();
