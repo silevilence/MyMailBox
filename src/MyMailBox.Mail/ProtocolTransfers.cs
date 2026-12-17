@@ -54,7 +54,7 @@ public sealed partial class ProtocolMailService
     }
 
     public Task<MailTransfer> Continue(Guid operation,IProgress<MailTransfer>? progress=null,CancellationToken token=default)=>ContinueTransfer(operation,progress,null,token);
-    internal async Task<MailTransfer> ContinueTransfer(Guid operation,IProgress<MailTransfer>? progress,Func<CancellationToken,Task<string?>>? beforeCleanup,CancellationToken token)
+    internal async Task<MailTransfer> ContinueTransfer(Guid operation,IProgress<MailTransfer>? progress,Func<CancellationToken,Task<string?>>? beforeCleanup,CancellationToken token,Action? checkApproval=null)
     {
         using var lease = LockTransfers();
         var step = _transfers.Get(operation);
@@ -95,8 +95,12 @@ public sealed partial class ProtocolMailService
             {
                 token.ThrowIfCancellationRequested();
                 _transfers.VerifyTarget(step);
-                if (IsImap(account)) await FinishRemoteMove(step, token);
-                else _transfers.FinishLocalMove(step, token);
+                if (IsImap(account)) await FinishRemoteMove(step, checkApproval, token);
+                else
+                {
+                    checkApproval?.Invoke();
+                    _transfers.FinishLocalMove(step, token);
+                }
                 step = _transfers.Get(operation); progress?.Report(step);
             }
             return step;
@@ -135,7 +139,7 @@ public sealed partial class ProtocolMailService
             _organization.Labels(request.SourceFolder, request.Key));
     }
 
-    private async Task FinishRemoteMove(MailTransfer step, CancellationToken token)
+    private async Task FinishRemoteMove(MailTransfer step, Action? checkApproval, CancellationToken token)
     {
         var request = step.Request;
         await OnImap(request.SourceAccount, async (client, cache) =>
@@ -149,6 +153,7 @@ public sealed partial class ProtocolMailService
                 if (Convert.ToHexString(SHA256.HashData(current.Raw)) != step.Sha256)
                     throw new InvalidDataException("来源原文与已验证副本不同，已保留两者。");
                 var uid = new UniqueId(uint.Parse(request.Key));
+                checkApproval?.Invoke();
                 await remote.AddFlagsAsync(uid, MessageFlags.Deleted, true, token);
                 await remote.ExpungeAsync(new[] { uid }, token);
             }

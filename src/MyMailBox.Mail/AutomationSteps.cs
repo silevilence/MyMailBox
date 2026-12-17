@@ -122,13 +122,14 @@ public sealed partial class MailAutomationService
             int limit=a.Failure==StepFailure.Retry?1+a.Retries:1;
             for(int attempt=1;attempt<=limit;attempt++)
             {
+                if (Destructive(a)) RequireCurrent(run, p);
                 step.CommandText="UPDATE automation_step SET state='started',attempts=attempts+1"+key;step.ExecuteNonQuery();
                 try
                 {
                     if (target != null)
                     {
-                        var outcome = await MoveItem(run, p, snapshot, mail, op, target.AccountId, target.Id, i > 0, token);
-                        if (outcome.State != "pending") Set(outcome.State, outcome.Note);
+                        var outcome = await MoveItem(new(run, p, snapshot, mail, op, i > 0), target.AccountId, target.Id, token);
+                        Set(outcome.State, outcome.Note);
                         if (outcome.State != "done") return outcome;
                     }
                     else if (SendsMail(a))
@@ -136,8 +137,17 @@ public sealed partial class MailAutomationService
                         var result = await AutomaticStep(run,a,mail,op,token);
                         Set(result.Skipped ? "skipped" : "done", result.Detail);
                     }
-                    else { note=await ApplyAction(run,a,mail,op,token);Set("done",note); }
+                    else
+                    {
+                        note = await ApplyAction(run, a, mail, op, token, Destructive(a) ? () => RequireCurrent(run, p) : null);
+                        Set("done", note);
+                    }
                     break;
+                }
+                catch (ExecutionStopped)
+                {
+                    Set(remoteMove ? "uncertain" : "ready", remoteMove ? "已暂停，请核对服务器移动进度。" : "已暂停后续动作。");
+                    throw;
                 }
                 catch(ExtensionPaused){Set("ready","等待原扩展和权限恢复。");throw;}
                 catch(OperationCanceledException){throw;}
@@ -177,7 +187,7 @@ public sealed partial class MailAutomationService
         return await _protocols.ApplyAutomatic(operation,mail.Account,mail.Folder,mail.Key,a.Kind==TaskActionKind.AutoForward,a.Argument,token);
     }
 
-    private async Task<string> ApplyAction(Guid run,TaskAction a,TargetMail mail,Guid operation,CancellationToken token)
+    private async Task<string> ApplyAction(Guid run,TaskAction a,TargetMail mail,Guid operation,CancellationToken token,Action? checkApproval=null)
     {
         if(a.Kind==TaskActionKind.Extension)
         {
@@ -226,7 +236,8 @@ public sealed partial class MailAutomationService
                 var result=await _protocols.Continue(operation,token:token);if(result.Phase!="done")throw new InvalidDataException(result.Detail);return result.Detail;
             }
             var kind=a.Kind switch{TaskActionKind.Copy=>MailAction.Copy,TaskActionKind.Trash=>MailAction.Trash,_=>MailAction.DeletePermanently};
-            var row=(await _protocols.Apply(new MailActionRequest(mail.Account,mail.Folder,[mail.Key],kind,a.Destination){OperationId=operation},token)).Single();
+            var request = new MailActionRequest(mail.Account, mail.Folder, [mail.Key], kind, a.Destination) { OperationId = operation };
+            var row = (await _protocols.ApplyGuarded(request, checkApproval, token)).Single();
             if(!row.Success)throw new InvalidDataException(row.Detail);return row.Detail;
         }
         var mark=a.Kind switch{TaskActionKind.Read=>MailMark.Read,TaskActionKind.Unread=>MailMark.Unread,TaskActionKind.Star=>MailMark.Star,

@@ -79,6 +79,35 @@ public sealed partial class MailAutomationService
     },token);
 
     private sealed class ExecutionStopped : Exception { }
+
+    private bool IsCurrent(Guid run, AutomationPlan frozen)
+    {
+        using var db = _store.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT p.definition FROM automation_plan p JOIN automation_run r ON p.id=r.plan
+            WHERE r.id=$id AND r.state IN ('ready','running')
+            """;
+        cmd.Parameters.AddWithValue("$id", run.ToString());
+        var active = cmd.ExecuteScalar() is string json ? JsonSerializer.Deserialize<AutomationPlan>(json) : null;
+        if (active?.Enabled != true)
+        {
+            PauseRun(run, "任务已停用或移除，已暂停后续动作。");
+            return false;
+        }
+        if (frozen.Actions.Any(Destructive) && (frozen.Approval != Approval(frozen) || active.Approval != frozen.Approval)
+            || frozen.Archive != null && Approval(active) != Approval(frozen))
+        {
+            PauseRun(run, "移动、归档或删除范围已变更，已暂停旧任务。请核对任务及原件。");
+            return false;
+        }
+        return true;
+    }
+
+    private void RequireCurrent(Guid run, AutomationPlan plan)
+    {
+        if (!IsCurrent(run, plan)) throw new ExecutionStopped();
+    }
     private FileStream? ArchiveLock()
     {
         try{return new(_store.DatabasePath+".automation.lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
@@ -90,14 +119,7 @@ public sealed partial class MailAutomationService
         using var db=_store.Open();using var c=db.CreateCommand();c.Parameters.AddWithValue("$id",run.ToString());
         c.CommandText="SELECT definition,snapshot FROM automation_run WHERE id=$id AND state IN ('ready','running')";
         AutomationPlan plan;TargetSnapshot snap;using(var r=c.ExecuteReader()){if(!r.Read())return Run(run);plan=JsonSerializer.Deserialize<AutomationPlan>(r.GetString(0))!;snap=JsonSerializer.Deserialize<TargetSnapshot>(r.GetString(1))!;}
-        c.CommandText="SELECT definition FROM automation_plan WHERE id=$plan";c.Parameters.AddWithValue("$plan",plan.Id.ToString());
-        var active = c.ExecuteScalar() is string current ? JsonSerializer.Deserialize<AutomationPlan>(current) : null;
-        if (active?.Enabled != true) { await Control(run, false, token); return Run(run); }
-        if (plan.Actions.Any(Destructive) && (plan.Approval != Approval(plan) || active.Approval != plan.Approval))
-        {
-            PauseRun(run, "移动或删除的批准已变更，已暂停旧任务。请核对任务及原件。");
-            return Run(run);
-        }
+        if (!IsCurrent(run, plan)) return Run(run);
         try
         {
             await CheckExtensions(plan,snap.At,token);
@@ -123,6 +145,7 @@ public sealed partial class MailAutomationService
                 c.CommandText="UPDATE automation_item SET state=$s,detail=$note WHERE run=$id AND ordinal=$n";
                 c.Parameters.AddWithValue("$s",state);c.Parameters.AddWithValue("$note",note);c.ExecuteNonQuery();
             }
+            catch(ExecutionStopped) { return Run(run); }
             catch(ExtensionPaused e){PauseRun(run,e.Message);return Run(run);}
             catch(OperationCanceledException){throw;}
             catch(Exception e)
@@ -161,29 +184,30 @@ public sealed partial class MailAutomationService
             dest=await Child(await Child(archive.Folder,date.ToString("yyyy")),date.ToString("MM"));
             c.CommandText="UPDATE automation_item SET destination=$dest WHERE run=$id AND ordinal=$n";c.Parameters.AddWithValue("$dest",dest.Value.ToString());c.ExecuteNonQuery();
         }
-        return await MoveItem(run, plan, snap, mail, op, archive.Account, dest.Value, plan.Actions.Length > 0, token);
+        return await MoveItem(new(run, plan, snap, mail, op, plan.Actions.Length > 0), archive.Account, dest.Value, token);
     }
 
-    private async Task<(string State, string Note)> MoveItem(Guid run, AutomationPlan plan, TargetSnapshot snap,
-        TargetMail mail, Guid op, Guid destinationAccount, Guid dest, bool changedOwnFlags, CancellationToken token)
+    private sealed record MoveWork(Guid Run, AutomationPlan Plan, TargetSnapshot Snapshot, TargetMail Mail, Guid Operation, bool ChangedOwnFlags);
+
+    private async Task<(string State, string Note)> MoveItem(MoveWork work, Guid destinationAccount, Guid dest, CancellationToken token)
     {
+        var (run, plan, snap, mail, op, changedOwnFlags) = work;
         if (mail.Folder == dest) return ("skipped", "已位于目标目录。");
-        Task<string?> Guard(CancellationToken t) => Run(run).State == "running"
-            ? RecheckCurrent(plan, snap, mail, changedOwnFlags, t)
-            : Task.FromException<string?>(new ExecutionStopped());
+        Task<string?> RecheckMail(CancellationToken t) => RecheckCurrent(plan, snap, mail, changedOwnFlags, t);
+        void CheckApproval() => RequireCurrent(run, plan);
         if (destinationAccount == mail.Account)
         {
             using var db=_store.Open();using var receipt=db.CreateCommand();receipt.CommandText="SELECT count(*) FROM mail_move_undo WHERE id=$op AND message=$key";receipt.Parameters.AddWithValue("$op",op.ToString());receipt.Parameters.AddWithValue("$key",mail.Key);
             if((long)receipt.ExecuteScalar()!>0)return("done","已核实本地移动回执。");
-            if(Run(run).State!="running")return("pending","等待恢复。");
-            if(await RecheckCurrent(plan,snap,mail,changedOwnFlags,token) is {} changed)return("skipped",changed);
-            var row=(await _protocols.Apply(new MailActionRequest(mail.Account,mail.Folder,[mail.Key],MailAction.Move,dest){OperationId=op},token)).Single();
+            if (await RecheckMail(token) is { } changed) return ("skipped", changed);
+            var request = new MailActionRequest(mail.Account, mail.Folder, [mail.Key], MailAction.Move, dest) { OperationId = op };
+            var row = (await _protocols.ApplyGuarded(request, CheckApproval, token)).Single();
             if(!row.Success)throw new InvalidDataException(row.Detail);return("done",row.Detail);
         }
-        var transfer=await _protocols.Plan(new(op,mail.Account,mail.Folder,mail.Key,dest,true),token);
-        if(transfer.Phase=="planned" && await RecheckCurrent(plan,snap,mail,changedOwnFlags,token) is {} stale)return("skipped",stale);
-        MailTransfer completed;
-        try{completed=await _protocols.ContinueTransfer(op,null,Guard,token);}catch(ExecutionStopped){return("pending","后续工作已停止。");}
+        CheckApproval();
+        var transfer = await _protocols.Plan(new(op, mail.Account, mail.Folder, mail.Key, dest, true), token);
+        if (transfer.Phase == "planned" && await RecheckMail(token) is { } stale) return ("skipped", stale);
+        var completed = await _protocols.ContinueTransfer(op, null, RecheckMail, token, CheckApproval);
         return completed.Phase switch{"done"=>("done",completed.Detail),"canceled"=>("skipped",completed.Detail),_=>throw new InvalidDataException(completed.Detail)};
     }
     internal async Task Tick(CancellationToken token)

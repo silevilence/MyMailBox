@@ -48,3 +48,5 @@ Blocked by: 75, 58, 42
 - 2026-12-17：微软、Exchange 和插件邮箱已下载的完整原文可以参与本地目录统计、标记、复制、导出和归档任务。保持整箱、待同步及配额未知，不开放云端自动删除。cloud-rules 用组织账户样本验证预演无写入、复制及导出，task-actions、task-conditions、task-targets、task-archive 通过。
 
 - 2026-12-17：补齐任务直接移动到指定目录。移动放在最后，要求预览确认，来源或批准变更时跳过或暂停。同账户走已有移动，跨邮箱复用已验证传输和操作 ID。task-actions、task-archive、task-history、task-events、automatic-mail、settings-templates 通过。本机 GreenMail 的 task-archive-live 同时验证了指定 IMAP 文件夹移动和跨邮箱归档失败恢复。
+
+- 2026-12-17：审核复查后，任务长步骤、实际移动或删除、跨邮箱最终清理前重新读取启用和批准状态。task-actions 在通知期间停用任务及在目标写入后撤销批准，均保留来源并暂停，已落盘目标也得到保留。task-history、task-archive、transfer-recovery、mail-actions 均通过。

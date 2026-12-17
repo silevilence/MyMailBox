@@ -8,13 +8,16 @@ public sealed partial class ProtocolMailService
 {
     public Task Undo(Guid operation, CancellationToken token = default) => Task.Run(() => _localActions.Undo(operation,token),token);
 
-    public async Task<IReadOnlyList<MailActionResult>> Apply(MailActionRequest request, CancellationToken token = default)
+    public Task<IReadOnlyList<MailActionResult>> Apply(MailActionRequest request, CancellationToken token = default) =>
+        ApplyGuarded(request, null, token);
+
+    internal async Task<IReadOnlyList<MailActionResult>> ApplyGuarded(MailActionRequest request, Action? checkApproval, CancellationToken token)
     {
         if (!Enum.IsDefined(request.Action)) throw new InvalidDataException("未知邮件动作。");
         if (request.OperationId.HasValue && request.Keys.Length != 1) throw new InvalidDataException("一个操作 ID 只对应一封邮件。");
         if (request.Keys.Length == 0) return [];
         var identity = await ManagedAccount(request.Account, token);
-        if (IsImap(identity)) return await ImapActions(identity,request,token);
+        if (IsImap(identity)) return await ImapActions(identity, request, checkApproval, token);
         await LocalFolder(identity.Id,request.Source,token);
         var destination = request.Action switch
         {
@@ -26,6 +29,7 @@ public sealed partial class ProtocolMailService
         foreach (var key in request.Keys.Distinct())
         {
             token.ThrowIfCancellationRequested();
+            checkApproval?.Invoke();
             try { results.Add(_localActions.Apply(request,key,destination,token)); }
             catch (InvalidDataException e) { results.Add(new(key,false,e.Message)); }
             catch (Microsoft.Data.Sqlite.SqliteException) { results.Add(new(key,false,"本地写入失败，事务已回滚。")); }
@@ -33,7 +37,7 @@ public sealed partial class ProtocolMailService
         return results;
     }
 
-    private Task<IReadOnlyList<MailActionResult>> ImapActions(MailAccount identity, MailActionRequest request, CancellationToken token) =>
+    private Task<IReadOnlyList<MailActionResult>> ImapActions(MailAccount identity, MailActionRequest request, Action? checkApproval, CancellationToken token) =>
         OnImap<IReadOnlyList<MailActionResult>>(identity.Id,async (client,cache) =>
         {
             var source = await VerifiedFolder(client,cache,request.Source,
@@ -69,6 +73,7 @@ public sealed partial class ProtocolMailService
                     var uid = new UniqueId(value);
                     if (!(await source.FetchAsync(new[] {uid},MessageSummaryItems.UniqueId,token)).Any(s=>s.UniqueId == uid))
                         throw new InvalidDataException("来源邮件已移出或删除。");
+                    checkApproval?.Invoke();
                     UniqueId? target = null;
                     string detail;
                     if (request.Action == MailAction.Copy)
@@ -96,6 +101,7 @@ public sealed partial class ProtocolMailService
                                 throw new InvalidDataException("未能核实目标副本，已停止清理来源。");
                             source = await VerifiedFolder(client,cache,request.Source,FolderAccess.ReadWrite,token);
                         }
+                        checkApproval?.Invoke();
                         await source.AddFlagsAsync(uid,MessageFlags.Deleted,true,token);
                         await source.ExpungeAsync(new[] {uid},token);
                         detail = dest is null ? "已永久删除指定邮件" : "已验证目标副本并清除指定来源";

@@ -45,7 +45,54 @@ internal static partial class AutomationChecks
         p=await service.Save(p with{Approval=preview.Approval});run=await service.Start(p.Id,"delete");run=await service.Advance(run.Id);
         MailChecks.Check(run.Done==1&&(await f.Store.List(source,0,5)).Items.Count==0,"Explicitly approved permanent deletion failed");
         await MoveActions();
+        await RevokeDuringRun();
         Console.WriteLine("PASS ordered copy/marks/labels/EML/attachments/notification, impact-bound delete approval, trash vs permanent, stop/continue/bounded retry and step recovery");
+    }
+
+    private static async Task RevokeDuringRun()
+    {
+        var f = Fixture();
+        var account = SqliteMailStore.LocalAccount;
+        var source = SqliteMailStore.Inbox;
+        var original = await Put(f.Store, source, "保留原件");
+        var dest = await f.Protocols.Create(account, null, "临时目标");
+        foreach (var last in new[] { new TaskAction(TaskActionKind.Move, dest), new TaskAction(TaskActionKind.DeletePermanently) })
+        {
+            var plan = ArchiveDefinition(account, source, dest) with
+            {
+                Archive = null,
+                Actions = [new(TaskActionKind.Notify, Argument: "正在处理"), last]
+            };
+            var preview = await f.Auto.PreviewActions(plan);
+            plan = await f.Auto.Save(plan with { Approval = preview.Approval });
+            var runner = new MailAutomationService(f.Store, f.Search, f.Protocols, f.Time, message =>
+            {
+                if (message == "正在处理") f.Auto.Save(plan with { Enabled = false }).GetAwaiter().GetResult();
+            });
+            var run = await runner.Advance((await runner.Start(plan.Id, "revoke")).Id);
+            MailChecks.Check(run.State == "paused" && (await f.Store.List(source, 0, 5)).Items.Single().Id == original,
+                "A disabled plan removed the source during a prior step");
+            await runner.Cancel(run.Id);
+        }
+
+        var other = await new AccountService(f.Store).Save(new(null, "备份邮箱", "local"));
+        var cross = await f.Protocols.Create(other.Id, null, "清理前停用");
+        var transfer = ArchiveDefinition(account, source, dest) with { Archive = null, Actions = [new(TaskActionKind.Move, cross)] };
+        var impact = await f.Auto.PreviewActions(transfer);
+        transfer = await f.Auto.Save(transfer with { Approval = impact.Approval });
+        var pending = await f.Auto.Start(transfer.Id, "stop-after-write");
+        using var db = f.Store.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            CREATE TRIGGER disable_after_copy AFTER UPDATE OF phase ON transfers WHEN NEW.phase='stored' BEGIN
+                UPDATE automation_plan SET definition=json_set(definition,'$.Enabled',json('false'));
+            END;
+            """;
+        cmd.ExecuteNonQuery();
+        var stopped = await f.Auto.Advance(pending.Id);
+        MailChecks.Check(stopped.State == "paused" && (await f.Store.List(source, 0, 5)).Items.Single().Id == original &&
+            (await f.Store.List(cross, 0, 5)).Items.Count == 1, "Withdrawal after writing destination did not protect the original");
+        Console.WriteLine("PASS approval withdrawal during prior step and after copy before source cleanup");
     }
 
     private static async Task MoveActions()
