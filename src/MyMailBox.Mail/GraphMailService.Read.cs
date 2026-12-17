@@ -50,7 +50,7 @@ public sealed partial class GraphMailService
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromSeconds(30));
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            var grant = await _auth.Acquire(account, config.Client, config.Home, false, attempt > 0, timeout.Token);
+            var grant = await Authorization(identity).Acquire(account, config.Client, config.Home, false, attempt > 0, timeout.Token);
             if (grant.HomeAccountId != config.Home || !grant.Username.Equals(identity.Address, StringComparison.OrdinalIgnoreCase)) throw MailboxFailure.Mark(new InvalidDataException("授权身份不匹配，请重新登录当前账户。"), MailboxFailureKind.Authorization);
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", grant.AccessToken);
@@ -85,7 +85,7 @@ public sealed partial class GraphMailService
     }
     public Task<Guid> Download(Guid account, string message, CancellationToken cancellation = default) => Run(account, async () =>
     {
-        await Account(account, cancellation); var config = Configuration(account);
+        var identity = await Account(account, cancellation); var config = Configuration(account);
         if (config.Home is null) throw new InvalidDataException("尚未连接微软账户，请先登录授权。");
         using (var cache = _store.Open())
         using (var lookup = cache.CreateCommand())
@@ -104,10 +104,13 @@ public sealed partial class GraphMailService
         var folder = command.ExecuteScalar() as string ?? Guid.NewGuid().ToString();
         var id = Guid.NewGuid();
         command.CommandText = """
-            INSERT OR IGNORE INTO folders VALUES($folder,$account,'Outlook.com 已下载','Outlook.com / 已下载','graph-downloads',NULL);
+            INSERT OR IGNORE INTO folders VALUES($folder,$account,$name,$path,'graph-downloads',NULL);
             INSERT INTO messages(id,folder_id,subject,sender,recipient,date,size,raw,sha256) VALUES($id,$folder,$subject,$from,$to,$date,$size,$raw,$hash);
             INSERT INTO graph_receipts VALUES($account,$home,$remote,$id) ON CONFLICT(account_id,home_id,remote_id) DO UPDATE SET message_id=excluded.message_id;
             """;
+        var label = GraphProvider.Label(identity.Provider);
+        command.Parameters.AddWithValue("$name", label + " 已下载");
+        command.Parameters.AddWithValue("$path", label + " / 已下载");
         command.Parameters.AddWithValue("$folder", folder); command.Parameters.AddWithValue("$id", id.ToString());
         command.Parameters.AddWithValue("$subject", parsed.Subject); command.Parameters.AddWithValue("$from", parsed.From); command.Parameters.AddWithValue("$to", parsed.To);
         command.Parameters.AddWithValue("$date", parsed.Date.ToUniversalTime().ToString("O")); command.Parameters.AddWithValue("$size", raw.Length);

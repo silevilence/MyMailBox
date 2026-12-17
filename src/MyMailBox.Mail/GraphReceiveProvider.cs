@@ -5,7 +5,7 @@ namespace MyMailBox.Mail;
 
 public sealed class GraphReceiveProvider(SqliteMailStore store, GraphMailService graph) : IReceiveProvider
 {
-    public bool Supports(MailAccount account) => account.Provider == "outlook-com";
+    public bool Supports(MailAccount account) => GraphProvider.Supports(account.Provider);
 
     public async Task Receive(MailAccount account, int range, CancellationToken token)
     {

@@ -38,7 +38,7 @@ internal static class LocalSampleUiChecks
         var folder = store.Folders().GetAwaiter().GetResult().Single(f => f.Name == "外部导入验收");
         var item = store.List(folder.Id, 0, 10).GetAwaiter().GetResult().Items.Single();
         if (!store.Read(item.Id).GetAwaiter().GetResult().SequenceEqual(raw)) throw new Exception("External importer changed the original MIME");
-        ui.Click("nav-accounts/manage"); ui.Click("account-new"); ui.Select("account-provider",7);
+        ui.Click("nav-accounts/manage"); ui.Click("account-new"); ui.Select("account-provider",8);
         ui.Text("account-name","A Loopback"); ui.Text("account-address","desktop@example.invalid"); ui.Click("account-save");
         ui.Status("account-status","账户已保存");
         ui.Click("nav-accounts/compose"); ui.Text("compose-to","desktop@example.invalid"); ui.Text("compose-subject","外部邮箱投递");

@@ -178,7 +178,7 @@ internal sealed partial class ComposerView : UserControl,IDisposable
     private void Load(MailDraft d)
     {
         var provider=(_accounts.SelectedItem as MailAccount)?.Provider;
-        _cloudDraft.IsVisible = provider=="outlook-com" && _page.Graph!=null || provider=="exchange-eas" && _page.Exchange!=null;
+        _cloudDraft.IsVisible = GraphProvider.Supports(provider) && _page.Graph!=null || provider=="exchange-eas" && _page.Exchange!=null;
         _binding=true;try{
             CloseRich();_draft=d;_to.Text=d.To;_cc.Text=d.Cc;_bcc.Text=d.Bcc;_subject.Text=d.Subject;_plain.Text=d.Body.Plain;_identity.Text="发件身份："+d.Identity;_from.SelectedItem=d.Identity;_files.ItemsSource=d.Parts;_quote.IsVisible=d.Quote is not null;_quoteText.Text=d.Quote is {} q ? q.Heading+"\n"+q.Text : "";_include.IsChecked=d.Quote?.Included==true;
             _plain.IsVisible=!d.Body.Rich; if(d.Body.Rich)OpenRich(d);_status.Text=d.Version>0?"已恢复草稿。":"新草稿。";if(_planId!=d.Id)_=ReadPlan(d.Id);

@@ -76,7 +76,7 @@ public sealed partial class ProtocolMailService
             var account = await SendingAccount(item.Account, cancellation);
             if (!_draftStore.Profile(account.Id).Aliases.Append(account.Address).Contains(mime.From.Mailboxes.Single().Address,StringComparer.OrdinalIgnoreCase))
                 throw new InvalidDataException("发信身份已变更，请核对账户和已排队的邮件。");
-            if (account.Provider == "outlook-com")
+            if (GraphProvider.Supports(account.Provider))
             {
                 result = await Graph!.SendQueued(account.Id, raw, item.Remaining, () => _outbox.Claim(id), cancellation);
             }

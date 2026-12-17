@@ -83,7 +83,7 @@ public static class DefaultProfile
             ctx.Effect(() => host.Add(new Page("organize", "目录与标记", "", [], [], (_, _) => Task.FromResult("")) { Organization = new(accounts, protocols) { Actions = protocols, Transfers = protocols } }));
             ctx.Effect(() => new Mail.ReceiveRunner(inbox, activity.RecordError));
             ctx.Effect(() => new Mail.OutboxRunner(protocols, activity.RecordError));
-            ctx.Effect(() => host.Add(new Page("graph", "Outlook.com 邮件", "", [], [], (_, _) => Task.FromResult("")) { Graph = new(accounts, graph) { Sync = graph, Writes = graph } }));
+            ctx.Effect(() => host.Add(new Page("graph", "微软邮箱", "", [], [], (_, _) => Task.FromResult("")) { Graph = new(accounts, graph) { Sync = graph, Writes = graph } }));
             ctx.Effect(() => host.Add(new Page("manage", "账户管理", "", [], [], (_, _) => Task.FromResult(""), Accounts: accounts)));
             ctx.Effect(() => host.Add(new Page("protocols", "邮箱连接与收发", "", [], [], (_, _) => Task.FromResult(""))
                 { Protocols = new(accounts, protocols) { ImapSync = protocols, Outbox = protocols, OfflineMarks = protocols } }));

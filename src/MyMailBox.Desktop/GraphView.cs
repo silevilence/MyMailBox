@@ -27,19 +27,20 @@ public sealed class GraphView : UserControl, IDisposable
     private GraphSummary? _moving;
     private readonly StackPanel _writeActions = new() { Spacing = 6, IsVisible = false };
     private bool _busy, _disposed;
-    private Guid Account => (_accounts.SelectedItem as MailAccount)?.Id ?? throw new InvalidDataException("请先在账户管理添加 Outlook.com 个人账户。");
+    private string SelectedProvider => GraphProvider.Label(((MailAccount)_accounts.SelectedItem!).Provider);
+    private Guid Account => (_accounts.SelectedItem as MailAccount)?.Id ?? throw new InvalidDataException("请先在邮箱账户添加个人或组织账户。");
     public GraphView(GraphPage page, Guid? initialAccount=null)
     {
         _page = page;
-        _accounts.ItemTemplate = new FuncDataTemplate<MailAccount>((a, _) => new TextBlock { Text = a?.Name + " · " + a?.Address });
+        _accounts.ItemTemplate = new FuncDataTemplate<MailAccount>((a, _) => new TextBlock { Text = a == null ? "" : $"{a.Name} · {a.Address} · {GraphProvider.Label(a.Provider)}" });
         _folders.ItemTemplate = new FuncDataTemplate<GraphFolder>((f, _) => new TextBlock { Text = f is null ? "" : f.Name + (f.ChildCount > 0 ? $"（{f.ChildCount} 个子目录）" : "") });
         _messages.ItemTemplate = new FuncDataTemplate<GraphSummary>((m, _) => new TextBlock { Text = m is null ? "" : $"{(m.IsRead ? "" : "未读 · ")}{m.Subject} · {m.From}{(m.HasAttachments ? " · 附件" : "")}", TextWrapping = TextWrapping.Wrap });
         var panel = new StackPanel { Spacing = 10, MaxWidth = 850 };
-        panel.Children.Add(new TextBlock { Text = "Outlook.com 邮件", FontSize = 28 });
+        panel.Children.Add(new TextBlock { Text = "微软邮箱", FontSize = 28 });
         panel.Children.Add(new TextBlock { Text = "浏览和下载保持云端已读状态。需要发信、保存云端草稿或整理邮件时，可在此追加授权。", TextWrapping = TextWrapping.Wrap });
         Add(panel, "账户", _accounts, "graph-account");
         var connection = Row(); panel.Children.Add(connection);
-        connection.Children.Add(Button("登录微软账户", "graph-login", async t => { _status.Text = "请在微软官方浏览器页面完成授权；可随时取消。"; await page.Service.SignIn(Account, t); _status.Text = "微软只读授权已完成，可以读取目录。"; }));
+        connection.Children.Add(Button("登录微软账户", "graph-login", async t => { _status.Text = "请在微软官方浏览器页面完成授权；可随时取消。"; await page.Service.SignIn(Account, t); await LoadSettings(t); }));
         connection.Children.Add(Button("断开本应用授权", "graph-disconnect", async t => { await page.Service.Disconnect(Account, t); ClearLists(); _status.Text = "已清除本应用的登录缓存；已下载邮件保留。微软账户及 Outlook 登录不受影响。"; }));
         if (page.Writes is { } writes)
             connection.Children.Add(Button("授权发信与整理", "graph-enable-writes", async t => { await writes.Enable(Account, t); await LoadSettings(t); }));
@@ -54,7 +55,7 @@ public sealed class GraphView : UserControl, IDisposable
         paging.Children.Add(Button("上一页", "graph-previous", async t => { if (_messageBack.Count == 0) throw new InvalidDataException("已在第一页。"); var previous = _messageBack.Peek(); await LoadMessages(previous, t); _messageBack.Pop(); }));
         paging.Children.Add(Button("下一页", "graph-next", async t => { if (_messageNext is null) throw new InvalidDataException("没有下一页。"); var current = _messageCurrent; await LoadMessages(_messageNext, t); _messageBack.Push(current); }));
         Add(panel, "邮件摘要", _messages, "graph-messages");
-        panel.Children.Add(Button("下载所选邮件到本地阅读", "graph-download", async t => { var message = _messages.SelectedItem as GraphSummary ?? throw new InvalidDataException("请选择邮件。"); await page.Service.Download(Account, message.Id, t); _status.Text = "原文和附件已保存。打开“本地邮件”，选择当前账户的“Outlook.com 已下载”目录阅读。云端状态未更改。"; }));
+        panel.Children.Add(Button("下载所选邮件到本地阅读", "graph-download", async t => { var message = _messages.SelectedItem as GraphSummary ?? throw new InvalidDataException("请选择邮件。"); await page.Service.Download(Account, message.Id, t); _status.Text = $"原文和附件已保存。打开“本地邮件”，选择当前账户的“{SelectedProvider} 已下载”目录阅读。云端状态未更改。"; }));
         if (page.Writes is { } changes)
         {
             var marks = Row(); _writeActions.Children.Add(marks);
@@ -115,7 +116,7 @@ public sealed class GraphView : UserControl, IDisposable
         var layout = new DockPanel(); DockPanel.SetDock(feedback, Dock.Bottom); layout.Children.Add(feedback); layout.Children.Add(new ScrollViewer { Content = panel }); Content = layout;
         _accounts.SelectionChanged += async (_, _) => { if (!_busy) await Run(LoadSettings); };
         _folders.SelectionChanged += (_, _) => { _messages.ItemsSource = null; _messageNext = null; _messageCurrent = null; _messageBack.Clear(); };
-        AttachedToVisualTree += async (_, _) => await Run(async t => { _accounts.ItemsSource = (await page.Accounts.List(t)).Where(a => a.Provider == "outlook-com" && a.Enabled).ToArray(); _accounts.SelectedItem=_accounts.Items.OfType<MailAccount>().FirstOrDefault(a=>a.Id==initialAccount) ?? _accounts.Items.OfType<MailAccount>().FirstOrDefault(); await LoadSettings(t); });
+        AttachedToVisualTree += async (_, _) => await Run(async t => { _accounts.ItemsSource = (await page.Accounts.List(t)).Where(a => GraphProvider.Supports(a.Provider) && a.Enabled).ToArray(); _accounts.SelectedItem=_accounts.Items.OfType<MailAccount>().FirstOrDefault(a=>a.Id==initialAccount) ?? _accounts.Items.OfType<MailAccount>().FirstOrDefault(); await LoadSettings(t); });
     }
     private static WrapPanel Row() => new() { Orientation = Orientation.Horizontal };
     private void Add(StackPanel panel, string label, Control control, string id)
@@ -151,12 +152,14 @@ public sealed class GraphView : UserControl, IDisposable
     private async Task LoadSettings(CancellationToken token)
     {
         ClearLists();
-        if (_accounts.SelectedItem is null) { _status.Text = "请先在账户管理添加 Outlook.com（个人账户）。"; return; }
+        if (_accounts.SelectedItem is null) { _status.Text = "请先在邮箱账户添加 Outlook.com 或 Microsoft 365 账户。"; return; }
         var settings = await _page.Service.Settings(Account, token);
         if (settings.SignedIn && _page.Sync is { } sync) await LoadScopes(sync, null, token);
         _writeActions.IsVisible = settings.CanWrite;
         if (settings.CanWrite) { _status.Text = "已登录，可在写邮件页面发送、保存云端草稿，或在此整理邮件。"; return; }
-        _status.Text = settings.SignedIn ? "已登录，可以读取目录。" : "请选择对应账户并点击“登录微软账户”，在微软页面完成授权。";
+        _status.Text = settings.SignedIn ? "已登录，可以读取目录。" :
+            $"{SelectedProvider} · 点击“登录微软账户”，在微软页面完成只读授权。" +
+            ((_accounts.SelectedItem as MailAccount)?.Provider == GraphProvider.Organization ? "请选择工作或学校账户，按组织要求完成验证。" : "请选择个人账户。");
     }
     private async Task LoadScopes(IGraphFolderSync sync, string? selected, CancellationToken token)
     {

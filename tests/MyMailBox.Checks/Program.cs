@@ -60,6 +60,7 @@ if (args.Length == 0 || args.Contains("netease-preset")) await ProtocolChecks.Pr
 if (args.Length == 0 || args.Contains("qq-preset")) await ProtocolChecks.Preset("qq-mail");
 if (args.Length == 0 || args.Contains("protocols")) await ProtocolChecks.Run();
 if (args.Length == 0 || args.Contains("graph")) await GraphChecks.Run();
+if (args.Length == 0 || args.Contains("graph-organization")) await GraphChecks.Organization();
 if (args.Length == 0 || args.Contains("graph-write")) await GraphChecks.Writes();
 if (args.Length == 0 || args.Contains("provider-faults")) await GraphChecks.InboxFaults();
 if (args.Length == 0 || args.Contains("graph-delta")) await GraphChecks.Delta();

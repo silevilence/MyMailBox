@@ -7,7 +7,7 @@ Type: task
 Scope: 必做
 Estimate: 2–3 人日
 Requirements: REQ-01, REQ-02, REQ-03, REQ-04, REQ-05, REQ-06, REQ-07, REQ-08, REQ-09, REQ-10, REQ-11, REQ-12, REQ-13, REQ-14, REQ-15, REQ-16, REQ-17, REQ-18, REQ-19, REQ-20, REQ-21, REQ-22, REQ-23, REQ-24
-Blocked by: 81, 83, 84, 85, 52, 94, 97, 27, 28, 54, 57
+Blocked by: 81, 83, 84, 85, 52, 94, 97, 27, 28, 54, 57, 36, 37, 38, 39
 
 ## Parent
 
@@ -39,6 +39,9 @@ Blocked by: 81, 83, 84, 85, 52, 94, 97, 27, 28, 54, 57
 - [54 识别可转换的 Outlook 规则子集](54-rules-import-spike.md)
 - [57 将邮件导出为 PDF HTML 和纯文本](57-readable-export.md)
 
+- [36–38 公司 ActiveSync 路线](36-ews-read.md)，按 35 的部署结论验收
+- [39 Microsoft 365 组织账户](39-exchange-online.md)，独立纳入首版
+
 ## 外部条件与范围
 
 依赖实际公司路线任务、各授权账户实测，以及已确认范围；见总览的条件依赖门槛。
@@ -58,3 +61,5 @@ Blocked by: 81, 83, 84, 85, 52, 94, 97, 27, 28, 54, 57
 - 2026-11-19：已逐项核对 REQ-01 至 REQ-24、SUP-01 至 SUP-02，记录 ActiveSync 和规则转换选择、组织 Graph 条件、可选扩展及正式发布范围。详见 [整体验收](../../../docs/validation/2026-11-19-task-000-continuation.md)。真实服务商与公司端、本机带在线账户的经典 Outlook 和授权测试 Release 仍待验收。
 
 - 2026-11-19：本地可执行项与真实环境的验收范围已逐项登记。34 完成；99–108 各有本地评估，未选入首版。[本轮验收](../../../docs/validation/2026-11-19-task-000-local.md)
+
+- 2026-12-17：已明确选入组织账户。个人与组织样本分别验收，实际公司部署仍由 35 决定，保留 ActiveSync 候选。

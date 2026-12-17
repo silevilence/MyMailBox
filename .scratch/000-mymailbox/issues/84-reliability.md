@@ -7,7 +7,7 @@ Type: task
 Scope: 必做
 Estimate: 2–3 人日
 Requirements: REQ-05, REQ-21, SUP-01, SUP-02
-Blocked by: 47, 78, 46, 35, 29, 30, 34, 33
+Blocked by: 47, 78, 46, 35, 29, 30, 34, 33, 36, 37, 38, 39
 
 ## Parent
 
@@ -36,6 +36,9 @@ Blocked by: 47, 78, 46, 35, 29, 30, 34, 33
 - [34 增量同步 Graph 邮箱并恢复失效游标](34-graph-sync.md)
 - [33 通过 Graph 发送并处理邮件状态](33-graph-send.md)
 
+- [36–38 公司 ActiveSync 路线](36-ews-read.md)，按 35 的部署结论验收
+- [39 Microsoft 365 组织账户](39-exchange-online.md)，独立纳入首版
+
 ## 外部条件与范围
 
 需复用已授权的各真实测试账户，公司路线的实现和实测是完成条件。
@@ -55,3 +58,5 @@ Blocked by: 47, 78, 46, 35, 29, 30, 34, 33
 - 2026-11-19：统一收件箱已接入 Outlook.com 的已授权收件箱、分页游标、同日期翻页、原文离线阅读和回复转发。provider-faults 真实运行接收队列，验证离线、重新授权、Retry-After 和 SQLite FULL 时邮件与游标回滚；multi-sync、mailbox-provider 验证多账户隔离、停用与缓存。protocol-live、protocol-faults、imap-sync、imap-conflicts 本次使用现有 GreenMail 和本机故障服务器通过，exchange-eas 验证协议替身。邮箱插件和 ActiveSync 的已读增量保留离线原文。外部插件的错误会保留故障类别和重试等待，诊断日志被独占不会中断原操作。仍缺 QQ/163/个人 Graph 和公司 Exchange 的授权服务端记录。
 
 - 本轮本地验证：认证、证书信任、目录权限、429 等待、断线、数据盘满及已发送无回执已用提供者样本验证。日志脱敏有独立诊断检查。生产者端权限变化和跨厂商表现保留真实验收。
+
+- 2026-12-17：已明确选入组织账户。个人与组织样本分别验收，实际公司部署仍由 35 决定，保留 ActiveSync 候选。

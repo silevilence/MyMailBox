@@ -40,8 +40,8 @@ public sealed partial class GraphMailService
         var config = Configuration(id);
         if (config.Home == null) throw new InvalidDataException("请先登录对应的微软账户。");
         if (!interactive && !account.Capabilities.HasFlag(AccountCapabilities.Send))
-            throw new InvalidDataException("请先在 Outlook.com 邮件页授权发信与整理。");
-        if (_auth is not IGraphWriteAuthorization auth) throw new InvalidDataException("此授权组件只支持读取。");
+            throw new InvalidDataException("请先在微软邮箱页授权发信与整理。");
+        if (Authorization(account) is not IGraphWriteAuthorization auth) throw new InvalidDataException("此授权组件只支持读取。");
         new GraphDeltaStore(_store, id, config.Home).CheckCooldown();
         var grant = await auth.AcquireWrite(id, config.Client, config.Home, interactive, token);
         if (grant.HomeAccountId != config.Home || !grant.Username.Equals(account.Address, StringComparison.OrdinalIgnoreCase))

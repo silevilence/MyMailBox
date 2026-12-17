@@ -56,7 +56,7 @@ public sealed partial class AccountService : IAccountService
             "imap-smtp" => edit.Capabilities & (AccountCapabilities.Send | AccountCapabilities.Receive),
             "imap" or "pop3" => AccountCapabilities.Receive,
             "smtp" => AccountCapabilities.Send,
-            "exchange-eas" or "outlook-com" => AccountCapabilities.Receive | AccountCapabilities.Folders,
+            "exchange-eas" or GraphProvider.Personal or GraphProvider.Organization => AccountCapabilities.Receive | AccountCapabilities.Folders,
             _ when ProviderTypes.FirstOrDefault(t => t.Id == edit.Provider) is { } type => AccountCapabilities.Receive | AccountCapabilities.Folders |
                 (type.Features.HasFlag(MailboxFeatures.Send) ? AccountCapabilities.Send : 0) | (type.Features.HasFlag(MailboxFeatures.Upload) ? AccountCapabilities.Import : 0),
             _ when edit.Id != null && edit.Provider.Contains('/') => edit.Capabilities,
@@ -93,13 +93,17 @@ public sealed partial class AccountService : IAccountService
         if (existing is not null && existing.Provider != edit.Provider) throw new InvalidDataException("账户类型创建后不可更改；请新建对应类型账户。");
         if (existing != null && existing.Provider.Contains('/') && !ProviderTypes.Any(p => p.Id == existing.Provider))
             capabilities = existing.Capabilities;
-        if(existing?.Provider=="exchange-eas" && !existing.Address.Equals(edit.Address.Trim(),StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("更换 Exchange 邮箱身份请新建账户。");
-        if (existing?.Provider is "outlook-com" or "exchange-eas" && existing.Address.Equals(edit.Address.Trim(), StringComparison.OrdinalIgnoreCase))
+        if (existing != null && (GraphProvider.Supports(existing.Provider) || existing.Provider == "exchange-eas"))
+        {
+            if (!existing.Address.Equals(edit.Address.Trim(), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("更换邮箱身份请新建账户。");
             capabilities |= existing.Capabilities & AccountCapabilities.Send;
+        }
+        if (GraphProvider.Supports(edit.Provider) && !string.IsNullOrEmpty(secret))
+            throw new InvalidDataException("请使用微软登录授权，无需在本地保存邮箱密码。");
         var id = edit.Id ?? Guid.NewGuid();
         var reference = existing?.CredentialReference;
-        var authentication = edit.Provider == "local" ? "无需登录" : existing?.AuthenticationState ?? "需要授权 · 请配置服务器";
+        var authentication = edit.Provider == "local" ? "无需登录" : existing?.AuthenticationState ?? (GraphProvider.Supports(edit.Provider) ? "请登录微软账户" : "需要授权 · 请配置服务器");
         if (!string.IsNullOrEmpty(secret) && edit.Provider != "local")
         {
             if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("凭据保护仅支持 Windows。");

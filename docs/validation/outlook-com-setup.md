@@ -1,12 +1,12 @@
-# Outlook.com 个人账户接入配置
+# Outlook.com 和 Microsoft 365 账户接入配置
 
-本项目使用由发布者维护的公共客户端应用注册，所有个人账户用户共用同一 Client ID，各自登录和授权自己的邮箱。Client ID 是公开的应用标识，不是用户凭据。普通用户无需注册应用或填写 Client ID，不提取已有 Outlook token。当前注册仅支持个人 Microsoft 账户，不包括公司/学校组织账户。
+本项目使用由发布者维护的公共客户端应用注册，所有个人账户用户共用同一 Client ID，各自登录和授权自己的邮箱。Client ID 是公开的应用标识，不是用户凭据。普通用户无需注册应用或填写 Client ID，不提取已有 Outlook token。现有注册此前仅确认了个人账户。启用组织登录前，发布者需确认此应用的受众同时支持任意组织目录和个人 Microsoft 账户。客户端按账户类型分别使用 [organizations 与 consumers](https://learn.microsoft.com/en-us/entra/identity-platform/msal-client-application-configuration)，不自动切换登录类型。
 
 ## 普通用户使用
 
-1. 在 MyMailBox“账户管理”添加“Outlook.com（个人账户）”，地址填写实际微软登录地址。
-2. 打开“Outlook.com 邮件”，选择账户，点击“登录微软账户”，在微软官方页面自行完成密码/MFA与同意。无需输入 Client ID，不要把密码/token 发到聊天。
-3. 点击读取根目录，选择目录读取摘要；可进入子目录及翻页。下载所选邮件后，到“本地邮件”中该账户的“Outlook.com 已下载”目录查看正文、原始 MIME 和附件。浏览、下载及增量同步使用只读授权。
+1. 在 MyMailBox“账户管理”添加“Outlook.com（个人账户）”或“Microsoft 365（工作或学校账户）”，地址填写实际微软登录地址。
+2. 打开“微软邮箱”，选择账户，点击“登录微软账户”，在微软官方页面自行完成密码/MFA与同意。无需输入 Client ID，不要把密码/token 发到聊天。
+3. 点击读取根目录，选择目录读取摘要；可进入子目录及翻页。下载所选邮件后，到“本地邮件”中该账户的“Outlook.com 已下载”或“Microsoft 365 已下载”目录查看正文、原始 MIME 和附件。浏览、下载及增量同步使用只读授权。
 4. 需要发信或整理时，点击“授权发信与整理”，在微软页面追加同意。随后可在“写邮件与草稿”中发送或将当前版本另存为云端草稿。在“本地邮件”打开已下载的原信即可回复或转发。Graph 页面支持标记和同邮箱移动，云端副本使用不可变 ID 跟踪。
 5. 单次 MIME 请求体（Base64 后）在本应用中限制为 4 MiB。超限保留本地草稿。微软受理发送后保留发件记录，回执丢失时需先核对已发送邮件。
 6. “断开本应用授权”清除本应用的本地 token 缓存，保留下载邮件；不会退出已有 Outlook。它不是撤销微软端的授权同意，需要撤销时在微软账户应用权限页操作。
@@ -34,5 +34,7 @@
 完整实现与集中验收证据见 [32 本地验收](2026-11-17-graph-read.md)。
 
 目录/摘要是按需分页，不是增量同步；下载为用户选择的本地快照。发送和自动同步分别属于 33/34。邮件读取沿用本地 25 MiB 限制，超限明确提示。
+
+组织账户使用 `dotnet run --project tests/MyMailBox.Checks -- graph-organization` 验证。遇到[条件访问或租户拒绝](https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes)，按组织要求完成验证或联系管理员。该路径只访问当前登录者自己的邮箱，不代替共享邮箱或委托权限。
 
 依据：[桌面应用配置](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-configuration)、[MSAL 浏览器及回调](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/using-web-browsers)、[个人账户 authority](https://learn.microsoft.com/en-us/entra/identity-platform/msal-client-application-configuration)、[Mail.Read 权限](https://learn.microsoft.com/en-us/graph/permissions-reference#mailread)、[固定 MSAL 版本 4.92.0](https://www.nuget.org/packages/Microsoft.Identity.Client/4.92.0)。

@@ -20,7 +20,7 @@ public static class BuiltinMailboxAdapters
     }
 
     public static IMailboxProvider[] Create(SqliteMailStore store, GraphMailService graph, ProtocolMailService protocols) =>
-        [new Local(store, protocols), new Graph(store, graph), new Imap("imap", protocols), new Imap("imap-smtp", protocols)];
+        [new Local(store, protocols), new Graph(store, graph, GraphProvider.Personal), new Graph(store, graph, GraphProvider.Organization), new Imap("imap", protocols), new Imap("imap-smtp", protocols)];
 
     private sealed class Local(SqliteMailStore store, ProtocolMailService protocols) : IMailboxProvider
     {
@@ -63,9 +63,9 @@ public static class BuiltinMailboxAdapters
         }
     }
 
-    private sealed class Graph(SqliteMailStore store,GraphMailService graph) : IMailboxProvider
+    private sealed class Graph(SqliteMailStore store, GraphMailService graph, string provider) : IMailboxProvider
     {
-        public MailboxType Type { get; } = new("outlook-com","个人 Outlook.com",MailboxFeatures.Read | MailboxFeatures.Mark | MailboxFeatures.Move);
+        public MailboxType Type { get; } = new(provider, GraphProvider.Label(provider),MailboxFeatures.Read | MailboxFeatures.Mark | MailboxFeatures.Move);
         public Task Connect(MailboxIdentity a,CancellationToken t) => graph.SignIn(a.Id,t);
         public async Task<MailboxFolder[]> Folders(MailboxIdentity a,CancellationToken t)
         {

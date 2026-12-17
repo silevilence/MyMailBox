@@ -25,7 +25,7 @@ public sealed partial class ShellWindow
         ("reminders/list","提醒","邮件工具","\uE91C"), ("reminders/recurring","重复计划","邮件工具","\uE787"),
         ("reminders/activity","通知记录","邮件工具","\uE81C"), ("mail-selectors/choose","常用账户和文件夹","邮件工具","\uE734"),
         ("accounts/manage","邮箱账户","设置","\uE77B"), ("plugin-manager","插件管理","设置","\uE74C"),
-        ("accounts/protocols","收发设置","设置","\uE774"), ("accounts/graph","Outlook.com 邮件","设置","\uE715"),
+        ("accounts/protocols","收发设置","设置","\uE774"), ("accounts/graph","微软邮箱","设置","\uE715"),
         ("accounts/exchange","Exchange 连接","设置","\uE774"), ("updates/settings","软件更新","设置","\uE895"),
         ("desktop/lifetime","启动和退出","设置","\uE713"), ("diagnostics","权限和诊断","设置","\uE9D9"),
         ("local-mail/local-mailboxes","本地邮箱管理","导入与备份","\uE8B7"), ("local-mail/pst-import","导入邮件文件","导入与备份","\uE8B5"),

@@ -13,8 +13,8 @@ public sealed class AccountsView : UserControl, IDisposable
     private readonly IAccountService _service;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ComboBox _accounts = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox _provider = new() { ItemsSource = new[] { "本地邮箱", "IMAP + SMTP", "IMAP（仅收）", "SMTP（仅发）", "POP3（仅收）", "Outlook.com（个人账户）", "公司 Exchange（ActiveSync）" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private static readonly string[] BuiltinTypes = ["local", "imap-smtp", "imap", "smtp", "pop3", "outlook-com", "exchange-eas"];
+    private readonly ComboBox _provider = new() { ItemsSource = new[] { "本地邮箱", "IMAP + SMTP", "IMAP（仅收）", "SMTP（仅发）", "POP3（仅收）", "Outlook.com（个人账户）", "公司 Exchange（ActiveSync）", "Microsoft 365（工作或学校账户）" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private static readonly string[] BuiltinTypes = ["local", "imap-smtp", "imap", "smtp", "pop3", GraphProvider.Personal, "exchange-eas", GraphProvider.Organization];
     private string[] Providers = BuiltinTypes;
     private readonly string[] _builtinLabels;
     private readonly TextBox _name = new(), _address = new(), _alias = new(), _tags = new(), _notes = new() { AcceptsReturn = true, MinHeight = 64 }, _order = new() { Text = "0" }, _credential = new() { PasswordChar = '●' };
@@ -37,7 +37,7 @@ public sealed class AccountsView : UserControl, IDisposable
         panel.Children.Add(new TextBlock { Text = "邮箱账户", FontSize = 28, FontWeight = FontWeight.SemiBold });
         panel.Children.Add(new TextBlock { Text = "为邮箱取一个容易辨认的名称。保存后即可设置收发或登录邮箱。", TextWrapping = TextWrapping.Wrap });
         Add(panel, "已有账户", _accounts, "account-list");
-        panel.Children.Add(Action("添加账户", "account-new", () => { Edit(null); return Task.CompletedTask; }));
+        panel.Children.Add(Action("添加账户", "account-new", () => { _accounts.SelectedItem = null; Edit(null); return Task.CompletedTask; }));
         Add(panel, "显示名称", _name, "account-name"); Add(panel, "类型", _provider, "account-provider"); Add(panel, "邮箱地址", _address, "account-address");
         Add(panel, "账户别名（可选，供自动任务使用）", _alias, "account-alias"); Add(panel, "标签（逗号分隔）", _tags, "account-tags");
         var row = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 16 }; var left = new StackPanel { Spacing = 6 }; var right = new StackPanel { Spacing = 6 };
@@ -48,7 +48,7 @@ public sealed class AccountsView : UserControl, IDisposable
         panel.Children.Add(new TextBlock { Text = "收信和发信密码可在收发设置中分别保存。", TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(Action("保存账户", "account-save", Save));
         panel.Children.Add(_connect);AutomationProperties.SetAutomationId(_connect,"account-connect");
-        _connect.Click+=(_,_)=>{if(_accounts.SelectedItem is MailAccount a)connect?.Invoke("accounts/"+(a.Provider switch{"outlook-com"=>"graph","exchange-eas"=>"exchange",_=>"protocols"}),a.Id);};
+        _connect.Click+=(_,_)=>{if(_accounts.SelectedItem is MailAccount a)connect?.Invoke("accounts/"+(a.Provider switch{GraphProvider.Personal or GraphProvider.Organization=>"graph","exchange-eas"=>"exchange",_=>"protocols"}),a.Id);};
         _remove = Action("移除账户…", "account-remove", Remove); _remove.IsEnabled = false;
         panel.Children.Add(_remove); panel.Children.Add(_confirm); panel.Children.Add(_status);
         AutomationProperties.SetAutomationId(_confirm, "account-remove-confirm"); AutomationProperties.SetAutomationId(_status, "account-status");
@@ -85,8 +85,9 @@ public sealed class AccountsView : UserControl, IDisposable
     }
     private void Edit(MailAccount? account)
     {
-        _connect.IsVisible=account is { Enabled:true, Provider:"imap" or "smtp" or "imap-smtp" or "pop3" or "outlook-com" or "exchange-eas" };
-        _connect.Content=account?.Provider=="outlook-com"?"登录 Outlook.com":"设置收发";
+        _connect.IsVisible=account is { Enabled:true, Provider:"imap" or "smtp" or "imap-smtp" or "pop3" or GraphProvider.Personal or GraphProvider.Organization or "exchange-eas" };
+        _connect.Content = account != null && GraphProvider.Supports(account.Provider)
+            ? "登录 " + GraphProvider.Label(account.Provider) : "设置收发";
         _id = account?.Id; _provider.IsEnabled = account is null;
         _name.Text = account?.Name ?? ""; _address.Text = account?.Address ?? ""; _alias.Text = account?.Alias ?? "";
         _tags.Text = string.Join(", ", account?.Tags ?? []); var color = account?.Color ?? Colors[0].Id; _color.ItemsSource=Colors.Any(c=>c.Id.Equals(color,StringComparison.OrdinalIgnoreCase)) ? Colors : [..Colors,new Choice(color,"自定义颜色")]; _color.SelectedItem=_color.Items.OfType<Choice>().First(c=>c.Id.Equals(color,StringComparison.OrdinalIgnoreCase)); _notes.Text = account?.Notes ?? ""; _order.Text = (account?.Order ?? 0).ToString();
@@ -98,10 +99,20 @@ public sealed class AccountsView : UserControl, IDisposable
     private void UpdateCapabilities()
     {
         var provider = Providers[Math.Max(0, _provider.SelectedIndex)]; var local = provider == "local";
-        _address.IsEnabled = !local;
-        _credential.IsEnabled = !local && provider != "outlook-com";
+        var graph = GraphProvider.Supports(provider);
+        _address.IsEnabled = !local && (_id == null || !(graph || provider == "exchange-eas"));
+        _credential.IsEnabled = !local && !graph;
         _receive.IsEnabled = _send.IsEnabled = provider == "imap-smtp";
-        if (provider != "imap-smtp") { _receive.IsChecked = provider is "imap" or "pop3" or "outlook-com"; _send.IsChecked = provider == "smtp" || provider == "outlook-com" && (_accounts.SelectedItem as MailAccount)?.Capabilities.HasFlag(AccountCapabilities.Send) == true; }
+        if (graph)
+        {
+            _receive.IsChecked = true;
+            _send.IsChecked = _id != null && (_accounts.SelectedItem as MailAccount)?.Capabilities.HasFlag(AccountCapabilities.Send) == true;
+            _capability.Text = (provider == GraphProvider.Organization
+                ? "填写工作或学校的微软登录地址。组织可能需要管理员同意。"
+                : "填写个人微软账户的登录地址。") + "保存后登录，发送与整理需另外授权。";
+            return;
+        }
+        if (provider != "imap-smtp") { _receive.IsChecked = provider is "imap" or "pop3"; _send.IsChecked = provider == "smtp"; }
         if(provider=="exchange-eas")
         {
             _credential.IsEnabled=false; _receive.IsChecked=true;
@@ -117,7 +128,7 @@ public sealed class AccountsView : UserControl, IDisposable
             _capability.Text = type == null ? $"所需邮箱插件 {provider} 已停用，可重新启用后连接。" : "请在“邮箱文件夹”中连接这个账户。";
             return;
         }
-        _capability.Text = local ? "本地账户用于保存和整理邮件，不支持联网收发。" : provider == "outlook-com" ? "在“Outlook.com 邮件”登录个人账户。发送与整理需另外授权。" : provider == "smtp" ? "SMTP 仅发送，不支持收取邮件。" : provider is "imap" or "pop3" ? "此类型仅接收；发送需要单独的 SMTP 账户。" : "可单独关闭收取或发送；在“收发设置”配置各自的服务器和凭据。";
+        _capability.Text = local ? "本地账户用于保存和整理邮件，不支持联网收发。" : provider == "smtp" ? "SMTP 仅发送，不支持收取邮件。" : provider is "imap" or "pop3" ? "此类型仅接收；发送需要单独的 SMTP 账户。" : "可单独关闭收取或发送；在“收发设置”配置各自的服务器和凭据。";
     }
     private async Task Save()
     {

@@ -6,11 +6,11 @@ using MyMailBox.Mail;
 
 internal static partial class GraphChecks
 {
-    public static async Task Writes()
+    public static async Task Writes(string provider = "outlook-com")
     {
-        var store = new SqliteMailStore(Path.Combine(Environment.GetEnvironmentVariable("MYMAILBOX_HOME")!, "graph-write"));
+        var store = new SqliteMailStore(Path.Combine(Environment.GetEnvironmentVariable("MYMAILBOX_HOME")!, "graph-write-" + provider));
         var accounts = new AccountService(store);
-        var account = await accounts.Save(new(null, "Graph 写信", "outlook-com", "writer@example.invalid"));
+        var account = await accounts.Save(new(null, "Graph 写信", provider, "writer@example.invalid"));
         var auth = new Authorization(new(store)) { Username = account.Address };
         var handler = new WriteHandler();
         using var http = new HttpClient(handler);
@@ -59,7 +59,7 @@ internal static partial class GraphChecks
         await Reject(() => outbox.Enqueue(largeId, account.Id, reply.Message() with { PartIds = [large.Id] }), "4 MiB");
         await graph.Disconnect(account.Id);
         Check(!(await accounts.List()).Single(a=>a.Id==account.Id).Capabilities.HasFlag(AccountCapabilities.Send), "Sending still enabled after disconnect");
-        Console.WriteLine("PASS Graph write fixture: incremental consent, MIME draft and reply with Bcc/attachment, bounded payload, accepted vs unknown submission, move mapping and disconnect");
+        Console.WriteLine($"PASS {provider} Graph write fixture: incremental consent, MIME draft and reply with Bcc/attachment, bounded payload, accepted vs unknown submission, move mapping and disconnect");
     }
 
     private sealed class WriteHandler : HttpMessageHandler

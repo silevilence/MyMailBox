@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.Identity.Client;
+using MyMailBox.Contracts;
 
 namespace MyMailBox.Mail;
 
@@ -36,8 +37,15 @@ public interface IGraphWriteAuthorization
     Task<GraphGrant> AcquireWrite(Guid account, string clientId, string homeAccountId, bool interactive, CancellationToken token);
 }
 
-public sealed class GraphAuthorization(GraphTokenCache cache) : IGraphAuthorization, IGraphWriteAuthorization
+public sealed class GraphAuthorization(GraphTokenCache cache, string provider = GraphProvider.Personal) : IGraphAuthorization, IGraphWriteAuthorization
 {
+    public static string Authority(string provider) => provider switch
+    {
+        GraphProvider.Personal => "https://login.microsoftonline.com/consumers",
+        GraphProvider.Organization => "https://login.microsoftonline.com/organizations",
+        _ => throw new ArgumentException("请选择微软邮箱类型。", nameof(provider))
+    };
+
     private static readonly string[] Scopes = ["https://graph.microsoft.com/Mail.Read"];
     private static readonly string[] WriteScopes = ["https://graph.microsoft.com/Mail.ReadWrite", "https://graph.microsoft.com/Mail.Send"];
     public Task<GraphGrant> AcquireWrite(Guid account, string clientId, string homeAccountId, bool interactive, CancellationToken token) =>
@@ -46,9 +54,8 @@ public sealed class GraphAuthorization(GraphTokenCache cache) : IGraphAuthorizat
         AcquireScopes(account, clientId, homeAccountId, interactive, refresh, Scopes, cancellation);
     private async Task<GraphGrant> AcquireScopes(Guid account, string clientId, string? homeAccountId, bool interactive, bool refresh, string[] scopes, CancellationToken cancellation)
     {
-        // Consumers prevents accidentally validating an organizational account in task 32.
         var app = PublicClientApplicationBuilder.Create(clientId)
-            .WithAuthority("https://login.microsoftonline.com/consumers")
+            .WithAuthority(Authority(provider))
             .WithRedirectUri("http://localhost").Build();
         app.UserTokenCache.SetBeforeAccess(args =>
         {

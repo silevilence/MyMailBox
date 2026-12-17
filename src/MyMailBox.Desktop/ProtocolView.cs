@@ -117,7 +117,7 @@ public sealed partial class ProtocolView : UserControl, IDisposable
     {
         var previous = _initialAccount ?? _selected?.Id; _initialAccount=null;
         var all = await _page.Accounts.List(Token);
-        var senders = all.Where(a => a.Capabilities.HasFlag(AccountCapabilities.Send) || a.Provider == "outlook-com").ToArray();
+        var senders = all.Where(a => a.Capabilities.HasFlag(AccountCapabilities.Send) || GraphProvider.Supports(a.Provider)).ToArray();
         _outboxAccounts.ItemsSource = senders;
         _outboxAccounts.SelectedItem = senders.FirstOrDefault(a => a.Id == previous) ?? senders.FirstOrDefault();
         await LoadOutbox(0);

@@ -1,5 +1,18 @@
 namespace MyMailBox.Contracts;
 
+public static class GraphProvider
+{
+    public const string Personal = "outlook-com";
+    public const string Organization = "microsoft-365";
+    public static bool Supports(string? provider) => provider is Personal or Organization;
+    public static string Label(string provider) => provider switch
+    {
+        Personal => "Outlook.com",
+        Organization => "Microsoft 365",
+        _ => throw new ArgumentException("未知的微软邮箱类型。", nameof(provider))
+    };
+}
+
 public sealed record GraphSettings(bool SignedIn = false) { public bool CanWrite { get; init; } }
 public sealed record GraphFolder(string Id, string Name, int ChildCount);
 public sealed record GraphSummary(string Id, string Subject, string From, DateTimeOffset? Date, bool IsRead, bool HasAttachments);

@@ -20,7 +20,7 @@ public sealed partial class ProtocolMailService : IProtocolMailService, IImapSyn
     private async Task<MailAccount> SendingAccount(Guid account, CancellationToken token)
     {
         var sender = (await _accounts.List(token)).SingleOrDefault(a => a.Id == account && a.Enabled && a.Capabilities.HasFlag(AccountCapabilities.Send));
-        if (sender == null || !(sender.Provider is "imap-smtp" or "smtp" || sender.Provider == "outlook-com" && Graph != null || ExternalSender(sender.Provider) != null))
+        if (sender == null || !(sender.Provider is "imap-smtp" or "smtp" || GraphProvider.Supports(sender.Provider) && Graph != null || ExternalSender(sender.Provider) != null))
             throw new InvalidDataException("账户已停用、移除，或不支持此操作。");
         return sender;
     }

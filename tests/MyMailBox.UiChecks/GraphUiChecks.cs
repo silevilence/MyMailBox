@@ -54,6 +54,12 @@ internal static class GraphUiChecks
                 LocalSampleUiChecks.Run(ui, store, account, output);
                 window.Focus(); Capture.Element(window).ToFile(Path.Combine(output, "external-import.png"));
             }
+            ui.Click("nav-accounts/manage"); ui.Click("account-new");
+            ui.Select("account-provider", 7);
+            ui.Text("account-name", "组织样本"); ui.Text("account-address", "worker@example.invalid");
+            ui.Click("account-save"); ui.Status("account-status", "账户已保存");
+            ui.Click("account-connect"); ui.Status("graph-status", "工作或学校账户");
+            ui.Click("graph-root"); ui.Status("graph-status", "尚未连接");
             var process = Process.GetProcessById(app.ProcessId); window.Close();
             if (!process.WaitForExit(15000)) throw new Exception("Graph UI did not exit cleanly");
             File.WriteAllText(Path.Combine(output, "result.txt"), "PASS direct-login UI/no Client ID input/reopen/unsigned recovery/disconnect/provider isolation; real Graph login and cloud browser remain untested");

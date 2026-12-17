@@ -6,11 +6,11 @@ using MyMailBox.Mail;
 
 internal static partial class GraphChecks
 {
-    public static async Task Delta()
+    public static async Task Delta(string provider = "outlook-com")
     {
-        var store = new SqliteMailStore(Path.Combine(Environment.GetEnvironmentVariable("MYMAILBOX_HOME")!, "graph-delta"));
+        var store = new SqliteMailStore(Path.Combine(Environment.GetEnvironmentVariable("MYMAILBOX_HOME")!, "graph-delta-" + provider));
         var accounts = new AccountService(store);
-        var account = await accounts.Save(new(null, "增量验收", "outlook-com", "delta@example.invalid"));
+        var account = await accounts.Save(new(null, "增量验收", provider, "delta@example.invalid"));
         var auth = new Authorization(new(store)) { Username = account.Address };
         var handler = new Handler();
         using var http = new HttpClient(handler);
@@ -61,6 +61,6 @@ internal static partial class GraphChecks
         total = handler.Requests;
         await Reject(() => graph.Sync(account.Id, folder, default), "限流");
         Check(handler.Requests == total && (await graph.Cached(account.Id, folder.Id, 0, default)).Items.Count == 1, "Rate limit not persisted or offline read reached network");
-        Console.WriteLine("PASS Graph delta fixture: opaque paging, process reopen, partial updates, rename/deletion, 410 rebuild, stable local MIME, scope checks and persisted Retry-After");
+        Console.WriteLine($"PASS {provider} Graph delta fixture: opaque paging, process reopen, partial updates, rename/deletion, 410 rebuild, stable local MIME, scope checks and persisted Retry-After");
     }
 }
